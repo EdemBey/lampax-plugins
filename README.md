@@ -7,6 +7,7 @@
 - [Как добавить плагин в LampaX](#как-добавить-плагин-в-lampax)
 - [Как это устроено](#как-это-устроено)
 - [Свой плагин за 5 шагов](#свой-плагин-за-5-шагов)
+- [Прислать плагин в этот репозиторий](#прислать-плагин-в-этот-репозиторий)
 - [API плагина](#api-плагина)
 - [Файлы репозитория](#файлы-репозитория)
 - [Обновление плагина](#обновление-плагина)
@@ -57,7 +58,7 @@
 
 ### 1. Подготовьте компьютер
 
-Нужны macOS или Linux и:
+Подойдёт macOS, Linux или Windows с WSL. Понадобятся:
 
 - JDK 21 или новее;
 - Android SDK с пакетами `build-tools;36.1.0` и `platforms;android-36`;
@@ -69,9 +70,34 @@
 sdkmanager "build-tools;36.1.0" "platforms;android-36"
 ```
 
+<details>
+<summary><b>Windows: установка с нуля</b> (подходит и для Ubuntu)</summary>
+
+`build.sh` — скрипт для Linux и macOS, поэтому в Windows его запускают в WSL, то есть в Ubuntu внутри Windows.
+
+1. Откройте PowerShell от имени администратора, выполните `wsl --install -d Ubuntu-24.04` и перезагрузите компьютер.
+2. Откройте Ubuntu из меню «Пуск» и выполните:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y openjdk-21-jdk-headless python3 openssl zip unzip git curl
+
+echo 'export ANDROID_HOME=~/android-sdk' >> ~/.bashrc
+export ANDROID_HOME=~/android-sdk
+mkdir -p $ANDROID_HOME/cmdline-tools
+curl -o tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+unzip -q tools.zip -d $ANDROID_HOME/cmdline-tools
+mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;36.1.0" "platforms;android-36"
+```
+
+Все следующие команды тоже выполняйте в Ubuntu. Её файлы видны в Проводнике по адресу `\\wsl$`, код можно писать в любом редакторе Windows. Ключ подписи лежит внутри Ubuntu и пропадёт, если её удалить, поэтому сделайте копию.
+
+</details>
+
 ### 2. Скачайте код
 
-Сделайте форк этого репозитория или скопируйте его. Рядом нужен исходный код LampaX: из него берётся класс `Plugin`.
+Сделайте форк этого репозитория или скопируйте его. Это нужно и для своего репозитория, и для [pull request сюда](#прислать-плагин-в-этот-репозиторий). Рядом нужен исходный код LampaX: из него берётся класс `Plugin`.
 
 ```sh
 git clone https://github.com/ВАШ_ЛОГИН/lampax-plugins
@@ -139,6 +165,45 @@ git push
 Репозиторий на GitHub должен быть открытым, а файлы — лежать в ветке по умолчанию. Теперь добавьте `ВАШ_ЛОГИН/lampax-plugins` в LampaX.
 
 Если вы храните файлы не на GitHub, введите в приложении полный адрес списка: он должен начинаться с `https://` и заканчиваться на `.json`.
+
+## Прислать плагин в этот репозиторий
+
+Свой репозиторий заводить не обязательно: плагин можно прислать сюда через pull request. После проверки он появится у всех, кто уже добавил `EdemBey/lampax-plugins`.
+
+1. Сделайте форк и напишите плагин, как описано в шагах 1–4. Пример AniLibria и `repo.json` не трогайте.
+2. Проверьте плагин на телевизоре: соберите его, как в шаге 5, и добавьте в LampaX свой форк.
+3. Создайте от нашей `main` отдельную ветку, перенесите в неё **только папку `src/<id>/`** и откройте pull request:
+
+```sh
+git fetch https://github.com/EdemBey/lampax-plugins main
+git switch -c mysource-pr FETCH_HEAD
+git checkout main -- src/mysource
+git commit -m "My Source"
+git push -u origin mysource-pr
+```
+
+Не добавляйте в pull request `plugins/` и `plugins.json`. У вас они подписаны вашим ключом, и у пользователей этого репозитория обновления перестанут работать. Файлы соберёт и подпишет владелец репозитория.
+
+В описании напишите, что это за источник и на каких фильмах или сериях вы его проверили.
+
+<details>
+<summary><b>Для владельца репозитория: как принять чужой плагин</b></summary>
+
+1. Прочитайте весь код. Вы подписываете его своим ключом, и у пользователей он получит доступ к входам и ключам в приложении. Проверьте, к каким адресам он обращается.
+2. Убедитесь, что в pull request изменена только папка `src/<id>/`.
+3. Примите его, соберите и опубликуйте:
+
+```sh
+git pull
+./build.sh
+git add plugins plugins.json
+git commit -m "Build My Source 1"
+git push
+```
+
+До последнего шага пользователи плагин не увидят. Обновления чужих плагинов принимаются так же, `version` в них должна быть больше прежней.
+
+</details>
 
 ## API плагина
 
