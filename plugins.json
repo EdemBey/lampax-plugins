@@ -1,0 +1,5 @@
+{
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ6NUv8Q3WYmkBneCzUzjzaIXrJEbZF6uXQtSlyqD4wkSKuvsF7usrETHCTW/+u8Owvnaei095vnOlUXtjsbQww==",
+  "signature": "MEYCIQDQFKtJ6/7c4imjink4XqMS2tU3aFKMqQm3hqvgNAZ8SgIhAPV9Kkrvm2c+EM0QaXKWHFFaIIVEFaDzSvHSEavVF3YA",
+  "index": "{\"name\":\"LampaX example plugins\",\"plugins\":[{\"id\":\"anilibria\",\"name\":\"AniLibria\",\"version\":1,\"api\":1,\"class\":\"lampax.anilibria.AniLibria\",\"file\":\"plugins/anilibria-1.jar\",\"size\":6551,\"sha256\":\"c01bb341962583bcfb03de986f10f0b7f48671b5aa8093c2c90e3d06cc01f694\"}]}"
+}
