@@ -92,12 +92,15 @@ def read(name):
 repo = read(path("repo.json"))
 before = json.loads(read(path("plugins.json"))["index"]) if os.path.exists(path("plugins.json")) else {"plugins": []}
 versions = before.get("versions", before["plugins"])
-ids = []
+versions = versions + [v for v in before["plugins"] if v not in versions]
+ids, examples = [], []
 for meta_path in sorted(glob.glob(path("src", "*", "plugin.json"))):
     meta = read(meta_path)
     if meta["id"] in ids:
         raise SystemExit("{}: two plugins with this id".format(meta["id"]))
     ids.append(meta["id"])
+    if meta.get("example"):
+        examples.append(meta["id"])
     rel = "plugins/{}-{}.jar".format(meta["id"], meta["version"])
     with open(path("build", os.path.basename(rel)), "rb") as f:
         data = f.read()
@@ -148,7 +151,8 @@ for jar in glob.glob(path("plugins", "*.jar")):
     if "plugins/" + os.path.basename(jar) not in [v["file"] for v in versions]:
         os.remove(jar)
 
-index = json.dumps({"name": repo["name"], "plugins": plugins, "versions": versions}, ensure_ascii=False, separators=(",", ":"))
+# An example stays for LampaX 1.8, where it is installed from here; newer ones have its source built in and aren't offered it.
+index = json.dumps({"name": repo["name"], "plugins": plugins, "versions": [v for v in versions if v["id"] not in examples]}, ensure_ascii=False, separators=(",", ":"))
 sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key],
                      input=index.encode("utf-8"), stdout=subprocess.PIPE, check=True).stdout
 pub = subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"],
