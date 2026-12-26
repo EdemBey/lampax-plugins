@@ -1,5 +1,5 @@
 {
   "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ6NUv8Q3WYmkBneCzUzjzaIXrJEbZF6uXQtSlyqD4wkSKuvsF7usrETHCTW/+u8Owvnaei095vnOlUXtjsbQww==",
-  "signature": "MEQCIEk8zSnR4YFzFcxRXvGi9iTYryOq7xbSdFmb62i/Yo1LAiBW3smayD6cCCIvVNoZiM48EFYgmyqOR0iCOksnSZxyOw==",
-  "index": "{\"name\":\"LampaX example plugins\",\"plugins\":[{\"id\":\"aksor\",\"name\":\"Aksor\",\"version\":1,\"api\":1,\"class\":\"lampax.aksor.Aksor\",\"file\":\"plugins/aksor-1.jar\",\"size\":8151,\"sha256\":\"e5fc8f4ce81aa56a76c43d6236fbc68431d9289ce5e5038918095cc5ad16c72d\"},{\"id\":\"anilibria\",\"name\":\"AniLibria\",\"version\":1,\"api\":1,\"class\":\"lampax.anilibria.AniLibria\",\"file\":\"plugins/anilibria-1.jar\",\"size\":6551,\"sha256\":\"c01bb341962583bcfb03de986f10f0b7f48671b5aa8093c2c90e3d06cc01f694\"}]}"
+  "signature": "MEUCIF47J1MwKwPYv6oaOqKKHsOCqkYRKuyOlgvm1wzmHZm4AiEAnR/KFRJ+qQS4eOPK58grAzZ1ofktx3uXuV2YK+ZRkE8=",
+  "index": "{\"name\":\"Плагины LampaX\",\"plugins\":[{\"id\":\"aksor\",\"name\":\"Aksor\",\"version\":1,\"api\":1,\"class\":\"lampax.aksor.Aksor\",\"file\":\"plugins/aksor-1.jar\",\"size\":8151,\"sha256\":\"e5fc8f4ce81aa56a76c43d6236fbc68431d9289ce5e5038918095cc5ad16c72d\"},{\"id\":\"anilibria\",\"name\":\"AniLibria\",\"version\":1,\"api\":1,\"class\":\"lampax.anilibria.AniLibria\",\"file\":\"plugins/anilibria-1.jar\",\"size\":6551,\"sha256\":\"c01bb341962583bcfb03de986f10f0b7f48671b5aa8093c2c90e3d06cc01f694\"}]}"
 }

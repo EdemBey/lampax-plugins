@@ -298,7 +298,7 @@ plugins.json            подписанный список, его читает
 В `plugins.json` три поля: `key` — открытый ключ (EC P-256), `signature` — подпись SHA256withECDSA, `index` — подписанный текст. Внутри `index` лежит JSON:
 
 ```json
-{"name":"LampaX example plugins","plugins":[{
+{"name":"Плагины LampaX","plugins":[{
   "id":"anilibria","name":"AniLibria","version":1,"api":1,
   "class":"lampax.anilibria.AniLibria",
   "file":"plugins/anilibria-1.jar","size":6551,"sha256":"…"
