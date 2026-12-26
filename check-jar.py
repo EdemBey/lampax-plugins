@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 MIN = 23
 dexdump, versions, dex, main, api = sys.argv[1:]
 # What came with an API number: a plugin that says less would be given to a LampaX without it
-CAME = {2: r"Plugin\$(Audio|Kept|Problem|Reply)|Plugin(\$Item)?;\.(http|fetch|title|audio):|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava"}
+CAME = {2: r"Plugin\$(Audio|Kept|Problem|Reply|Choice|Done);|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):|Plugin\$Title;\.(picked|choices|page|card):"
+           r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"}
 package = main.rpartition(".")[0].replace(".", "/") + "/"
 since, supers = {}, {}
 for c in ET.parse(versions).getroot().iter("class"):
