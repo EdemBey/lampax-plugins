@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A plugin must run on every LampaX: its classes.dex may call nothing newer than Android 6 (the app gives plugins no
-desugar_jdk_libs), use nothing of the app but Plugin, and keep its classes in its own package. build.sh runs it.
+desugar_jdk_libs), use nothing of the app but Plugin (and RatingPlugin, Releases, Debrid), and keep its classes in its own package. build.sh runs it.
 Usage: check-jar.py <dexdump> <api-versions.xml> <classes.dex> <the plugin's class> <its API number>
 """
 import re
@@ -17,7 +17,7 @@ CAME = {2: r"RatingPlugin(\$Score)?;|Plugin\$(Audio|Kept|Problem|Reply|Choice|Do
            r"|Plugin\$Stream;\.<init>:\(Ljava/lang/String;Ljava/util/Map;(Ljava/util/List;){2}Ljava"
            r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"
            r"|;\.(players|local):\(Ljava/lang/String;\)Ljava/lang/String;|;\.quality:\(Ljava/util/Collection;\)Ljava/lang/String;"
-           r"|;\.option:\((Ljava/lang/String;){2}\)V"}
+           r"|;\.option:\((Ljava/lang/String;){2}\)V|lampanative/(Releases|Debrid)[;$]"}
 package = main.rpartition(".")[0].replace(".", "/") + "/"
 since, supers = {}, {}
 for c in ET.parse(versions).getroot().iter("class"):
@@ -53,7 +53,7 @@ for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True,
         if int(api) < n and re.search(new, line):
             bad.add("{} uses what came with API {}: say \"api\":{} in plugin.json".format(cls, n, n))
     for c in re.findall(r"L(local/lampanative/[^;]+);", line):
-        if not re.match(r"local/lampanative/(Rating)?Plugin(\$|$)", c):
-            bad.add("{} uses the app's {}, only Plugin and RatingPlugin are for plugins".format(cls, c))
+        if not re.match(r"local/lampanative/((Rating)?Plugin|Releases|Debrid)(\$|$)", c):
+            bad.add("{} uses the app's {}, only Plugin, RatingPlugin, Releases and Debrid are for plugins".format(cls, c))
 if bad:
     sys.exit("\n".join(sorted(bad)))

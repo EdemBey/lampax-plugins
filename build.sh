@@ -12,6 +12,8 @@ ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 KEY="${PLUGIN_KEY:-$HOME/.config/lampax-plugins/key.pem}"
 PLUGIN_JAVA="$LAMPAX/app/src/local/lampanative/Plugin.java"
 RATING_JAVA="$LAMPAX/app/src/local/lampanative/RatingPlugin.java"
+RELEASES_JAVA="$LAMPAX/app/src/local/lampanative/Releases.java"
+DEBRID_JAVA="$LAMPAX/app/src/local/lampanative/Debrid.java"
 
 [ -f "$PLUGIN_JAVA" ] || { echo "Plugin.java is missing: set LAMPAX to the app checkout" >&2; exit 1; }
 [ -f "$ANDROID_JAR" ] || { echo "android.jar is missing: $ANDROID_JAR" >&2; exit 1; }
@@ -38,8 +40,13 @@ fi
 rm -rf build
 mkdir -p build/api build/classes build/dex plugins
 
-# The plugin API (Plugin.java, RatingPlugin.java) and what they reference, compiled once; not part of any plugin jar.
-javac -encoding UTF-8 --release 21 -cp "$ANDROID_JAR" -sourcepath "$LAMPAX/app/src" -implicit:class -d build/api "$PLUGIN_JAVA" "$RATING_JAVA"
+# The plugin API (Plugin, RatingPlugin, and the torrents' Releases and Debrid) and what they reference, compiled once;
+# not part of any plugin jar. The last two are for a LampaX that has them (1.9).
+api=("$PLUGIN_JAVA" "$RATING_JAVA")
+for more in "$RELEASES_JAVA" "$DEBRID_JAVA"; do
+    if [ -f "$more" ]; then api+=("$more"); fi
+done
+javac -encoding UTF-8 --release 21 -cp "$ANDROID_JAR" -sourcepath "$LAMPAX/app/src" -implicit:class -d build/api "${api[@]}"
 
 shopt -s nullglob
 metas=(src/*/plugin.json)
