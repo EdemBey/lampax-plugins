@@ -67,7 +67,7 @@ public final class Aksor extends Plugin {
             String video = ask(API + "video/" + e.optString("id"));
             if (video == null) continue;
             List<Track> tracks = new ArrayList<>();
-            for (Track t : qualities(new JSONObject(video).optJSONObject("qualities"))) if (!gone(t.url())) tracks.add(t);
+            for (Track t : qualities(new JSONObject(video).optJSONObject("qualities"))) if (there(t.url())) tracks.add(t);
             for (Track t : tracks) {
                 kept.put(t.url(), tracks);
                 items.add(new Item(voice(e), t.label(), t.url(), HEADERS));
@@ -224,22 +224,26 @@ public final class Aksor extends Plugin {
         return a;
     }
 
-    // Aksor lists voices whose files are deleted (Hunter x Hunter's JAM, all of Gurren Lagann, 2026-12-26). No answer: not known, it stays.
-    private static boolean gone(String url) {
-        try {
-            HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+    // Aksor lists voices whose files are deleted (Hunter x Hunter's JAM, all of Mushoku Tensei's second season, 2026-12-26): only what
+    // its server confirms is shown. A TV asking every source at once may get no answer in time: asked twice, then not shown either.
+    static boolean there(String url) {
+        for (int i = 0; i < 2; i++) {
             try {
-                c.setRequestMethod("HEAD");
-                c.setConnectTimeout(3000);
-                c.setReadTimeout(3000);
-                for (Map.Entry<String, String> h : HEADERS.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
-                return c.getResponseCode() == 404;
-            } finally {
-                c.disconnect();
+                HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+                try {
+                    c.setRequestMethod("HEAD");
+                    c.setConnectTimeout(3000);
+                    c.setReadTimeout(3000);
+                    for (Map.Entry<String, String> h : HEADERS.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+                    return c.getResponseCode() < 400;
+                } finally {
+                    c.disconnect();
+                }
+            } catch (IOException | IllegalArgumentException e) {
+                // once more
             }
-        } catch (IOException | IllegalArgumentException e) {
-            return false;
         }
+        return false;
     }
 
     // null: 404, it has no such thing.

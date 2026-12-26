@@ -1,12 +1,16 @@
 package lampax.aksor;
 
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import local.lampanative.Plugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** The season placing of the Aksor plugin, with no network. Run: test/run.sh */
+/** The Aksor plugin's season placing and its check for deleted files, with no outside network. Run: test/run.sh */
 public final class AksorTest {
     private static final Map<Integer, Aksor.Part> PARTS = Map.of(1, new Aksor.Part(101, 11), 2, new Aksor.Part(102, 12), 3, new Aksor.Part(103, 24), 4, new Aksor.Part(104, 0));
 
@@ -47,6 +51,30 @@ public final class AksorTest {
         same(Aksor.qualities(new JSONObject("{\"q720\":\"https://x/a b/720.mpd\",\"q1080\":\"https://x/1080.mpd\",\"q360\":null}")),
             List.of(new Plugin.Track("1080p", "https://x/1080.mpd"), new Plugin.Track("720p", "https://x/a%20b/720.mpd")));
         same(Aksor.fnv("magiya-muskuli-2") % 512, 431L); // the mirror's file of it, a/431.json
+
+        // a file is shown only when its server says it is there: not on 404, nor when it hangs; one lost answer is asked again
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger lost = new AtomicInteger();
+        server.createContext("/", x -> {
+            String path = x.getRequestURI().getPath();
+            if (path.equals("/lost") && lost.getAndIncrement() == 0 || path.equals("/hangs")) {
+                try {
+                    Thread.sleep(3500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            x.sendResponseHeaders(path.equals("/deleted") ? 404 : 200, -1);
+            x.close();
+        });
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        same(Aksor.there(base + "/file"), true);
+        same(Aksor.there(base + "/deleted"), false);
+        same(Aksor.there(base + "/lost"), true);
+        same(Aksor.there(base + "/hangs"), false);
         System.out.println("AksorTest: ok");
+        System.exit(0); // the server's threads
     }
 }
