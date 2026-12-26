@@ -71,6 +71,7 @@ public final class FanSerialsTest {
         assert Rows.playerData("<html>404 Not Found</html>") == null;
         assert Rows.items(null, 1, 1, false).isEmpty();
         assert Rows.region("<p>x</p>") == null;
+        assert Rows.region("<script>(function () { var REASON = \"geo\"; })();</script>").equals(Rows.BLOCKED);
         assert Rows.region("<b>Контент недоступен в вашем регионе.</b>").startsWith("Контент");
     }
 

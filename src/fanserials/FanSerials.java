@@ -34,7 +34,7 @@ public final class FanSerials extends Plugin {
         }
         if (p.failed) throw new IOException("no answer");
         List<Item> items = Rows.items(p.data, title.season, title.episode, http());
-        if (items.isEmpty() && p.notice != null) throw new Problem(p.notice);
+        if (items.isEmpty() && p.notice != null && title.type.equals("tv")) throw new Problem(p.notice); // it has series only: a film isn't there anyway
         return items;
     }
 

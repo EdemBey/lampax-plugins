@@ -115,10 +115,14 @@ final class Rows {
         }
     }
 
-    // The page's notice when the title is blocked in the user's region, else null.
+    // LampaX has these words in the user's language (online_mod_blockedlink).
+    static final String BLOCKED = "Sorry, this video is not available in your region";
+
+    // The page's notice when the title is blocked in the user's region, else null. Since December 2026 the whole site is closed
+    // to some countries: any title is a "404 Not Found" page whose script says REASON = "geo".
     static String region(String page) {
         Matcher m = REGION.matcher(page.replace("\n", ""));
-        return m.find() ? m.group(1) : null;
+        return m.find() ? m.group(1) : page.contains("REASON = \"geo\"") ? BLOCKED : null;
     }
 
     // extractData(), line 11102: season -> episode -> the voices that have it, in the page's order.
