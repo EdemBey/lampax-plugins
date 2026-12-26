@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 LAMPAX="${LAMPAX:-../lampa-native-fork}"
-CP="$(ls "$LAMPAX"/tools/lib/json-*.jar):build/api:build/classes/aksor"
+CP="$(ls "$LAMPAX"/tools/lib/json-*.jar):build/api:build/classes/aksor:build/classes/collaps"
 javac -encoding UTF-8 -Xlint:all -Werror -cp "$CP" -d build/test test/*.java
 java -cp "$CP:build/test" lampax.aksor.AksorTest
+java -ea -cp "$CP:build/test" lampax.collaps.CollapsTest

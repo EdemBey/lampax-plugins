@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""A plugin must run on every LampaX: its classes.dex may call nothing newer than Android 6 (the app gives plugins no
+desugar_jdk_libs), use nothing of the app but Plugin, and keep its classes in its own package. build.sh runs it.
+Usage: check-jar.py <dexdump> <api-versions.xml> <classes.dex> <the plugin's class> <its API number>
+"""
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+MIN = 23
+dexdump, versions, dex, main, api = sys.argv[1:]
+# What came with an API number: a plugin that says less would be given to a LampaX without it
+CAME = {2: r"Plugin\$Audio|Plugin(\$Item)?;\.(http|title|audio):|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava"}
+package = main.rpartition(".")[0].replace(".", "/") + "/"
+since, supers = {}, {}
+for c in ET.parse(versions).getroot().iter("class"):
+    cs = int(c.get("since", "1"))
+    since[c.get("name")] = (cs, {m.get("name"): int(m.get("since", cs)) for m in c.iter("method")})
+    supers[c.get("name")] = [e.get("name") for e in c if e.tag in ("extends", "implements")]
+
+
+def method_since(c, m, seen=()):
+    if c in since and m in since[c][1]:
+        return since[c][1][m]
+    for p in supers.get(c, []):
+        if p not in seen:
+            s = method_since(p, m, seen + (c,))
+            if s is not None:
+                return s
+    return None
+
+
+bad, cls = set(), ""
+for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True, errors="replace", check=True).stdout.splitlines():
+    m = re.search(r"Class descriptor\s+: 'L([^;]+);'", line)
+    if m:
+        cls = m.group(1)
+        if not cls.startswith(package) and cls != "com/android/tools/r8/RecordTag":
+            bad.add("{} isn't in the package of {}".format(cls, main))
+        continue
+    for c, name, sig in re.findall(r"L((?:java|javax|android|org/json|dalvik)/[^;]+);\.([^:]+):(\([^ ]*)", line):
+        level = 99 if c not in since else max(since[c][0], method_since(c, name + sig) or 0)
+        if level > MIN:
+            bad.add("{} calls {}.{}: {}".format(cls, c, name, "unknown to Android" if level == 99 else "Android API " + str(level)))
+    for n, new in CAME.items():
+        if int(api) < n and re.search(new, line):
+            bad.add("{} uses what came with API {}: say \"api\":{} in plugin.json".format(cls, n, n))
+    for c in re.findall(r"L(local/lampanative/[^;]+);", line):
+        if not re.match(r"local/lampanative/Plugin(\$|$)", c):
+            bad.add("{} uses the app's {}, only Plugin is for plugins".format(cls, c))
+if bad:
+    sys.exit("\n".join(sorted(bad)))

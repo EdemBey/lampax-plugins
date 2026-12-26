@@ -15,6 +15,19 @@ PLUGIN_JAVA="$LAMPAX/app/src/local/lampanative/Plugin.java"
 [ -f "$PLUGIN_JAVA" ] || { echo "Plugin.java is missing: set LAMPAX to the app checkout" >&2; exit 1; }
 [ -f "$ANDROID_JAR" ] || { echo "android.jar is missing: $ANDROID_JAR" >&2; exit 1; }
 
+# The apps pin the key: an index signed with another is refused by every one that has this repository.
+if [ -f plugins.json ]; then
+    old="$(python3 -I -c 'import json; print(json.load(open("plugins.json", encoding="utf-8"))["key"])')"
+    if [ ! -f "$KEY" ] || [ "$(openssl pkey -in "$KEY" -pubout -outform DER | base64 | tr -d '\n')" != "$old" ]; then
+        echo "plugins.json is signed with another key than $KEY." >&2
+        echo "Your own copy of this repository: rm -r plugins plugins.json, and build again. Otherwise put the right key there." >&2
+        exit 1
+    fi
+elif [ -n "$(ls plugins/*.jar 2>/dev/null)" ]; then
+    echo "plugins/ has jars but there is no plugins.json: bring it back (git checkout plugins.json)" >&2
+    exit 1
+fi
+
 if [ ! -f "$KEY" ]; then
     mkdir -p "$(dirname "$KEY")"
     (umask 077; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$KEY" >/dev/null)
@@ -42,51 +55,100 @@ for meta in "${metas[@]}"; do
     find "$classes" -name '*.class' -exec "$BT/d8" --release --min-api 23 \
         --lib "$ANDROID_JAR" --classpath "build/api" --output "$dex" {} +
     [ -f "$dex/classes.dex" ] && [ ! -f "$dex/classes2.dex" ] || { echo "d8 did not write one classes.dex for $id" >&2; exit 1; }
-    jar="$ROOT/plugins/$id-$version.jar"
-    rm -f "$jar"
+    main="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["class"])' "$meta")"
+    api="$(python3 -I -c 'import json,sys; print(int(json.load(open(sys.argv[1], encoding="utf-8")).get("api", 1)))' "$meta")"
+    python3 -I check-jar.py "$BT/dexdump" "$SDK/platforms/android-36/data/api-versions.xml" "$dex/classes.dex" "$main" "$api" || { echo "$id: not built, see above" >&2; exit 1; }
+    jar="$ROOT/build/$id-$version.jar"
+    chmod 644 "$dex/classes.dex" # zip keeps the mode, which the umask sets
     touch -t 202612261450.00 "$dex/classes.dex" # the same code gives the same jar: an unchanged plugin keeps its sha256
     (cd "$dex" && zip -qX "$jar" classes.dex)
 done
 
-# The index text is signed as-is and stored verbatim in "index".
-python3 -I - "$ROOT" "$PLUGIN_JAVA" "$KEY" <<'PY'
+# The index text is signed as-is and stored verbatim in "index". "plugins": the newest API 1 version of each, all LampaX 1.8 reads
+# and can run. "versions": the last KEEP of each, for any app since; their jars stay in plugins/.
+python3 -I - "$ROOT" "$KEY" <<'PY'
 import base64
-import glob
 import hashlib
+import glob
 import json
 import os
-import re
+import shutil
 import subprocess
 import sys
 
-root, plugin_java, key = sys.argv[1:4]
-with open(os.path.join(root, "repo.json"), encoding="utf-8") as f:
-    repo = json.load(f)
-with open(plugin_java, encoding="utf-8") as f:
-    m = re.search(r"public\s+static\s+final\s+int\s+API\s*=\s*(\d+)\s*;", f.read())
-if not m:
-    raise SystemExit("API constant not found in Plugin.java")
-api = int(m.group(1))
+KEEP = 5
+root, key = sys.argv[1:3]
 
-plugins = []
-for meta_path in sorted(glob.glob(os.path.join(root, "src", "*", "plugin.json"))):
-    with open(meta_path, encoding="utf-8") as f:
-        meta = json.load(f)
+
+def path(*names):
+    return os.path.join(root, *names)
+
+
+def read(name):
+    with open(name, encoding="utf-8") as f:
+        return json.load(f)
+
+
+repo = read(path("repo.json"))
+before = json.loads(read(path("plugins.json"))["index"]) if os.path.exists(path("plugins.json")) else {"plugins": []}
+versions = before.get("versions", before["plugins"])
+ids = []
+for meta_path in sorted(glob.glob(path("src", "*", "plugin.json"))):
+    meta = read(meta_path)
+    if meta["id"] in ids:
+        raise SystemExit("{}: two plugins with this id".format(meta["id"]))
+    ids.append(meta["id"])
     rel = "plugins/{}-{}.jar".format(meta["id"], meta["version"])
-    with open(os.path.join(root, rel), "rb") as f:
+    with open(path("build", os.path.basename(rel)), "rb") as f:
         data = f.read()
-    plugins.append({
+    sha = hashlib.sha256(data).hexdigest()
+    old = [v for v in versions if v["id"] == meta["id"]]
+    same = [v for v in old if v["version"] == meta["version"]]
+    if same and same[0]["sha256"] != sha:
+        raise SystemExit("{}: the code changed, raise its version".format(meta["id"]))
+    if same and same[0]["api"] != meta.get("api", 1):
+        raise SystemExit("{}: its api changed, raise its version".format(meta["id"]))
+    if any(v["version"] > meta["version"] for v in old):
+        raise SystemExit("{}: a newer version was built already".format(meta["id"]))
+    entry = {
         "id": meta["id"],
         "name": meta["name"],
         "version": meta["version"],
-        "api": api,
+        "api": meta.get("api", 1),
         "class": meta["class"],
         "file": rel,
         "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-    })
+        "sha256": sha,
+    }
+    for extra in ("kind", "date", "about"):
+        if meta.get(extra):
+            entry[extra] = meta[extra]
+    shutil.copyfile(path("build", os.path.basename(rel)), path(rel))
+    versions = [v for v in versions if v not in same] + [entry]
 
-index = json.dumps({"name": repo["name"], "plugins": plugins}, ensure_ascii=False, separators=(",", ":"))
+gone = {v["id"] for v in versions} - set(ids)
+if gone - set(os.environ.get("DROP", "").split()):
+    raise SystemExit("no src for {}: to take a plugin out of the repository run DROP=\"{}\" ./build.sh".format(*[" ".join(sorted(gone))] * 2))
+versions = [v for v in versions if v["id"] in ids]
+versions.sort(key=lambda v: (v["id"], -v["version"]))
+
+
+
+def newer(v, same_api):
+    return sum(w["id"] == v["id"] and w["version"] > v["version"] and (not same_api or w["api"] == v["api"]) for w in versions)
+
+
+# The newest of each API number stays however old: an older LampaX has nothing else to run.
+versions = [v for v in versions if newer(v, False) < KEEP or newer(v, True) == 0]
+plugins = []
+for v in versions:
+    if v["api"] == 1 and v.get("kind", "source") == "source" and all(p["id"] != v["id"] for p in plugins):
+        plugins.append(v)
+for jar in glob.glob(path("plugins", "*.jar")):
+    if "plugins/" + os.path.basename(jar) not in [v["file"] for v in versions]:
+        os.remove(jar)
+
+index = json.dumps({"name": repo["name"], "plugins": plugins, "versions": versions}, ensure_ascii=False, separators=(",", ":"))
 sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key],
                      input=index.encode("utf-8"), stdout=subprocess.PIPE, check=True).stdout
 pub = subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"],
@@ -96,7 +158,7 @@ envelope = {
     "signature": base64.b64encode(sig).decode("ascii"),
     "index": index,
 }
-with open(os.path.join(root, "plugins.json"), "w", encoding="utf-8") as f:
+with open(path("plugins.json"), "w", encoding="utf-8") as f:
     json.dump(envelope, f, ensure_ascii=False, indent=2)
     f.write("\n")
 PY
