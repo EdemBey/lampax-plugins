@@ -13,7 +13,7 @@ dexdump, versions, dex, main, api = sys.argv[1:]
 # What came with an API number: a plugin that says less would be given to a LampaX without it
 # (a plugin's own class stands before a method it inherits, so those of Plugin itself are told by their name and signature)
 CAME = {2: r"RatingPlugin(\$Score)?;|Plugin\$(Audio|Kept|Problem|Reply|Choice|Done|Answer|Socket|Heard)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
-           r"|Plugin\$Title;\.(picked|choices|page|card|place|part):|Plugin\$Stream;\.(skips|voices):"
+           r"|Plugin\$Title;\.(picked|choices|page|card|place|part):|Plugin\$Stream;\.(skips|voices|key):"
            r"|Plugin\$Stream;\.<init>:\(Ljava/lang/String;Ljava/util/Map;(Ljava/util/List;){2}Ljava"
            r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"
            r"|;\.(players|local):\(Ljava/lang/String;\)Ljava/lang/String;|;\.quality:\(Ljava/util/Collection;\)Ljava/lang/String;"
