@@ -12,7 +12,7 @@ MIN = 23
 dexdump, versions, dex, main, api = sys.argv[1:]
 # What came with an API number: a plugin that says less would be given to a LampaX without it
 # (a plugin's own class stands before a method it inherits, so those of Plugin itself are told by their name and signature)
-CAME = {2: r"Plugin\$(Audio|Kept|Problem|Reply|Choice|Done|Answer|Socket|Heard)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
+CAME = {2: r"RatingPlugin(\$Score)?;|Plugin\$(Audio|Kept|Problem|Reply|Choice|Done|Answer|Socket|Heard)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
            r"|Plugin\$Title;\.(picked|choices|page|card|place|part):|Plugin\$Stream;\.(skips|voices):"
            r"|Plugin\$Stream;\.<init>:\(Ljava/lang/String;Ljava/util/Map;(Ljava/util/List;){2}Ljava"
            r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"
@@ -53,7 +53,7 @@ for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True,
         if int(api) < n and re.search(new, line):
             bad.add("{} uses what came with API {}: say \"api\":{} in plugin.json".format(cls, n, n))
     for c in re.findall(r"L(local/lampanative/[^;]+);", line):
-        if not re.match(r"local/lampanative/Plugin(\$|$)", c):
-            bad.add("{} uses the app's {}, only Plugin is for plugins".format(cls, c))
+        if not re.match(r"local/lampanative/(Rating)?Plugin(\$|$)", c):
+            bad.add("{} uses the app's {}, only Plugin and RatingPlugin are for plugins".format(cls, c))
 if bad:
     sys.exit("\n".join(sorted(bad)))

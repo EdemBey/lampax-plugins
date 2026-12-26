@@ -11,6 +11,7 @@ BT="$SDK/build-tools/36.1.0"
 ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 KEY="${PLUGIN_KEY:-$HOME/.config/lampax-plugins/key.pem}"
 PLUGIN_JAVA="$LAMPAX/app/src/local/lampanative/Plugin.java"
+RATING_JAVA="$LAMPAX/app/src/local/lampanative/RatingPlugin.java"
 
 [ -f "$PLUGIN_JAVA" ] || { echo "Plugin.java is missing: set LAMPAX to the app checkout" >&2; exit 1; }
 [ -f "$ANDROID_JAR" ] || { echo "android.jar is missing: $ANDROID_JAR" >&2; exit 1; }
@@ -37,14 +38,15 @@ fi
 rm -rf build
 mkdir -p build/api build/classes build/dex plugins
 
-# The plugin API and what Plugin.java references, compiled once; not part of any plugin jar.
-javac -encoding UTF-8 --release 21 -cp "$ANDROID_JAR" -sourcepath "$LAMPAX/app/src" -implicit:class -d build/api "$PLUGIN_JAVA"
+# The plugin API (Plugin.java, RatingPlugin.java) and what they reference, compiled once; not part of any plugin jar.
+javac -encoding UTF-8 --release 21 -cp "$ANDROID_JAR" -sourcepath "$LAMPAX/app/src" -implicit:class -d build/api "$PLUGIN_JAVA" "$RATING_JAVA"
 
 shopt -s nullglob
 metas=(src/*/plugin.json)
 [ "${#metas[@]}" -gt 0 ] || { echo "no src/*/plugin.json found" >&2; exit 1; }
 for meta in "${metas[@]}"; do
     dir="$(dirname "$meta")"
+    if python3 -I -c 'import json,sys; sys.exit(0 if "data" in json.load(open(sys.argv[1], encoding="utf-8")) else 1)' "$meta"; then continue; fi # data: nothing to build
     id="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["id"])' "$meta")"
     version="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$meta")"
     classes="build/classes/$id"
@@ -64,8 +66,10 @@ for meta in "${metas[@]}"; do
     (cd "$dex" && zip -qX "$jar" classes.dex)
 done
 
-# The index text is signed as-is and stored verbatim in "index". "plugins": the newest API 1 version of each, all LampaX 1.8 reads
-# and can run. "versions": the last KEEP of each, for any app since; their jars stay in plugins/.
+# The index text is signed as-is and stored verbatim in "index". "plugins": the newest API 1 version of each source, all LampaX 1.8 reads
+# and can run: an interface plugin (kind "interface") is never in it, whatever its api, or 1.8 would list it as a source. "versions": the
+# last KEEP of each, of any kind, for any app since; their jars stay in plugins/. A plugin that is data (plugin.json has "data") has
+# no jar, class, size or sha256: its data is in the signed index.
 python3 -I - "$ROOT" "$KEY" <<'PY'
 import base64
 import hashlib
@@ -101,32 +105,38 @@ for meta_path in sorted(glob.glob(path("src", "*", "plugin.json"))):
     ids.append(meta["id"])
     if meta.get("example"):
         examples.append(meta["id"])
-    rel = "plugins/{}-{}.jar".format(meta["id"], meta["version"])
-    with open(path("build", os.path.basename(rel)), "rb") as f:
-        data = f.read()
-    sha = hashlib.sha256(data).hexdigest()
     old = [v for v in versions if v["id"] == meta["id"]]
     same = [v for v in old if v["version"] == meta["version"]]
-    if same and same[0]["sha256"] != sha:
-        raise SystemExit("{}: the code changed, raise its version".format(meta["id"]))
-    if same and same[0]["api"] != meta.get("api", 1):
-        raise SystemExit("{}: its api changed, raise its version".format(meta["id"]))
-    if any(v["version"] > meta["version"] for v in old):
-        raise SystemExit("{}: a newer version was built already".format(meta["id"]))
     entry = {
         "id": meta["id"],
         "name": meta["name"],
         "version": meta["version"],
         "api": meta.get("api", 1),
-        "class": meta["class"],
-        "file": rel,
-        "size": len(data),
-        "sha256": sha,
     }
-    for extra in ("kind", "date", "about"):
+    if "data" in meta:
+        if meta.get("kind") != "interface" or not meta.get("part"):
+            raise SystemExit("{}: data is for an interface plugin with a part".format(meta["id"]))
+        if any(k in meta for k in ("class", "file", "size", "sha256")):
+            raise SystemExit("{}: a plugin that is data has no class, file, size or sha256".format(meta["id"]))
+        entry["data"] = meta["data"]
+        if same and same[0].get("data") != meta["data"]:
+            raise SystemExit("{}: the data changed, raise its version".format(meta["id"]))
+    else:
+        rel = "plugins/{}-{}.jar".format(meta["id"], meta["version"])
+        with open(path("build", os.path.basename(rel)), "rb") as f:
+            data = f.read()
+        sha = hashlib.sha256(data).hexdigest()
+        if same and same[0]["sha256"] != sha:
+            raise SystemExit("{}: the code changed, raise its version".format(meta["id"]))
+        entry.update({"class": meta["class"], "file": rel, "size": len(data), "sha256": sha})
+        shutil.copyfile(path("build", os.path.basename(rel)), path(rel))
+    if same and same[0]["api"] != meta.get("api", 1):
+        raise SystemExit("{}: its api changed, raise its version".format(meta["id"]))
+    if any(v["version"] > meta["version"] for v in old):
+        raise SystemExit("{}: a newer version was built already".format(meta["id"]))
+    for extra in ("kind", "part", "date", "about"):
         if meta.get(extra):
             entry[extra] = meta[extra]
-    shutil.copyfile(path("build", os.path.basename(rel)), path(rel))
     versions = [v for v in versions if v not in same] + [entry]
 
 gone = {v["id"] for v in versions} - set(ids)
@@ -145,10 +155,10 @@ def newer(v, same_api):
 versions = [v for v in versions if newer(v, False) < KEEP or newer(v, True) == 0]
 plugins = []
 for v in versions:
-    if v["api"] == 1 and v.get("kind", "source") == "source" and all(p["id"] != v["id"] for p in plugins):
+    if v["api"] == 1 and v.get("kind", "source") == "source" and "data" not in v and all(p["id"] != v["id"] for p in plugins):
         plugins.append(v)
 for jar in glob.glob(path("plugins", "*.jar")):
-    if "plugins/" + os.path.basename(jar) not in [v["file"] for v in versions]:
+    if "plugins/" + os.path.basename(jar) not in [v["file"] for v in versions if "file" in v]:
         os.remove(jar)
 
 # An example stays for LampaX 1.8, where it is installed from here; newer ones have its source built in and aren't offered it.
