@@ -44,6 +44,7 @@ for meta in "${metas[@]}"; do
     [ -f "$dex/classes.dex" ] && [ ! -f "$dex/classes2.dex" ] || { echo "d8 did not write one classes.dex for $id" >&2; exit 1; }
     jar="$ROOT/plugins/$id-$version.jar"
     rm -f "$jar"
+    touch -t 202612261450.00 "$dex/classes.dex" # the same code gives the same jar: an unchanged plugin keeps its sha256
     (cd "$dex" && zip -qX "$jar" classes.dex)
 done
 
