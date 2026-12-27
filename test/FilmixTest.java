@@ -41,6 +41,7 @@ public final class FilmixTest {
         {"user_data":{"login":"someone","is_pro":true,"is_pro_plus":false,"pro_date":"01.01.2030"}}""";
 
     private static void testRequests() {
+        assert Rows.query("a", "t o|k").contains("&user_dev_token=t%20o%7Ck&");
         assert Rows.query("ab12", "tok").equals("?user_dev_id=ab12&user_dev_name=Xiaomi&user_dev_token=tok&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU");
         assert Rows.searchUrl("ab", "", "Во все").equals("http://filmixapp.cyou/api/v2/search?user_dev_id=ab&user_dev_name=Xiaomi&user_dev_token=aaaabbbbccccddddeeeeffffaaaabbbb&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU&story=%D0%92%D0%BE%20%D0%B2%D1%81%D0%B5");
         assert Rows.postUrl("ab", "tok", 7880).startsWith("http://filmixapp.cyou/api/v2/post/7880?user_dev_id=ab&");

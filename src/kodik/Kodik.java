@@ -119,6 +119,7 @@ public final class Kodik extends Plugin {
             if (h != null) return answer(title, h);
             return normal(title, key, wo);
         } catch (Problem p) {
+            if (getHeld(key) == null) putHeld(key, new Held(null, List.of(), false, p.getMessage()), BAD); // a refusal: not asked again for every episode
             throw p;
         } catch (IOException | JSONException e) {
             putHeld(key, new Held(null, List.of(), false, Rows.DOWN), BAD);

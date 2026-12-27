@@ -40,8 +40,6 @@ public final class Turbo extends Plugin {
     private static final String TEXT = "text/plain; charset=utf-8", JSON = "application/json; charset=utf-8",
         HLS = "application/vnd.apple.mpegurl", HTML_TYPE = "text/html; charset=utf-8";
 
-    private record Ref(String embed, String place, String title, String voice, String quality, String url) {}
-
     private record Edge(String url, boolean forbidden) {}
 
     private record Voices(int code, String body) {}
@@ -52,16 +50,6 @@ public final class Turbo extends Plugin {
     // "nothing found" and a human check are never kept; no stream link or CDN edge is.
     private final Keep<String> embeds = new Keep<>();
     private final Keep<JSONArray> lists = new Keep<>();
-    // Row metadata (its embed and place) that open() needs, as the app's built-in source carried them on the row; PLUGIN
-    // rows have only voice, quality and url. Bounded, but past a long playlist: 25 episodes of ten voices in five qualities are
-    // 1250, and a row of the list still on the screen must keep its voice menu.
-    private final Map<String, Ref> refs = Collections.synchronizedMap(new LinkedHashMap<String, Ref>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Ref> e) {
-            return size() > 5000;
-        }
-    });
-
     private volatile Approval.Value approval;
     private volatile boolean approvalLoaded;
 
@@ -181,12 +169,10 @@ public final class Turbo extends Plugin {
                 season = at[0];
                 episode = at[1];
             }
-            rows = Rows.rows(file, t.name(), season, episode);
+            rows = Rows.rows(file, t.card, season, episode);
             List<Item> items = new ArrayList<>();
-            for (Rows.Row r : rows) {
-                items.add(new Item(r.voice(), r.quality(), r.url(), Map.of(), t.name(), null));
-                refs.put(refKey(r.url(), r.voice(), r.quality()), new Ref(embed, r.place(), t.name(), r.voice(), r.quality(), r.url()));
-            }
+            // what open() needs of a row goes with it: its embed and its place
+            for (Rows.Row r : rows) items.add(new Item(r.voice(), r.quality(), r.url() + "\n" + embed + "\n" + r.place(), Map.of(), t.card, null));
             Log.i(TAG, "turbo: " + rows.size() + " rows for " + t.name());
             return items;
         } catch (Problem p) {
@@ -251,7 +237,7 @@ public final class Turbo extends Plugin {
 
     // The balancer list for the id query (kinopoisk=… or imdb=…): the first Turbo iframe, "" when it names none.
     // The players list the plugin asks (kinobox), one Turbo iframe per film or series.
-    private static String embed(String query) {
+    private String embed(String query) {
         String body = players(query);
         if (body.isEmpty()) return "";
         JSONArray data;
@@ -270,31 +256,13 @@ public final class Turbo extends Plugin {
         return "";
     }
 
-    private static String refKey(String url, String voice, String quality) {
-        return url + "\n" + voice + "\n" + quality;
-    }
-
-    private Ref ref(Item item) {
-        String url = item.url() == null ? "" : item.url();
-        String voice = item.voice() == null ? "" : item.voice();
-        String quality = item.quality() == null ? "" : item.quality();
-        Ref r = refs.get(refKey(url, voice, quality));
-        if (r != null) return r;
-        synchronized (refs) {
-            for (Ref x : refs.values()) if (x.url().equals(url)) return x;
-        }
-        return null;
-    }
-
     // The obrut stream link answers with the CDN link in its Location, and takes the embed's site as its referrer:
     // the CDN's own url plays as it is.
     @Override
     public Stream open(Item item) throws Exception {
-        Ref ref = ref(item);
-        String embed = ref == null ? "" : ref.embed();
-        String place = ref == null ? "" : ref.place();
+        String[] row = (item.url() + "\n\n").split("\n", -1);
+        String target = row[0], embed = row[1], place = row[2];
         int[] at = Rows.place(place);
-        String target = item.url() == null ? "" : item.url();
         boolean proxied = at != null && local("/turbo/voiceovers") != null;
         if (proxied) {
             // getStream (~17181): with voices an external player gets the helper's /turbo/stream.m3u8; the stream link
@@ -459,7 +427,10 @@ public final class Turbo extends Plugin {
     private static String readText(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] b = new byte[16384];
-        for (int n; (n = in.read(b)) >= 0; ) out.write(b, 0, n);
+        for (int n; (n = in.read(b)) >= 0; ) {
+            out.write(b, 0, n);
+            if (out.size() > 8 << 20) throw new IOException("too long");
+        }
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 

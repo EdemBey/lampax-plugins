@@ -46,7 +46,7 @@ final class Rows {
 
     // line 2331: the fake device the app API asks for; token "" for a token request.
     static String query(String devId, String token) {
-        return "?user_dev_id=" + devId + "&user_dev_name=Xiaomi&user_dev_token=" + token
+        return "?user_dev_id=" + devId + "&user_dev_name=Xiaomi&user_dev_token=" + encode(token) // typed by hand: a space in it made an exception that named it
             + "&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU";
     }
 

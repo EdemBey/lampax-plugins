@@ -26,8 +26,6 @@ public final class NarutoBased extends Plugin {
     private record Cached(long time, Map<String, String> map, List<Track> options) {}
 
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
-    // Each row's player address (the built-in row's page), by its play url.
-    private final Map<String, String> pages = new ConcurrentHashMap<>();
     // The catalog's episodes by their choice handle ("ep:<slug>"), for the pick of an episode card.
     private final Map<String, JSONObject> direct = new ConcurrentHashMap<>();
 
@@ -120,11 +118,10 @@ public final class NarutoBased extends Plugin {
     }
 
     private List<Item> map(List<Rows.Out> outs) {
-        if (pages.size() > 1500) pages.clear();
         List<Item> items = new ArrayList<>();
         for (Rows.Out o : outs) {
-            pages.put(o.item().url(), o.based() == null ? "" : o.based());
-            items.add(o.item());
+            Item i = o.item(); // the player route's address goes with the row: open() and best() ask it
+            items.add(new Item(i.voice(), i.quality(), i.url() + "\n" + (o.based() == null ? "" : o.based()), i.headers(), i.title(), i.audio()));
         }
         return items;
     }
@@ -240,8 +237,8 @@ public final class NarutoBased extends Plugin {
     // route's own address; the list is that address as "Auto" and the route's options.
     @Override
     public Stream open(Item item, boolean later) {
-        String url = item.url() == null ? "" : item.url();
-        String based = page(url);
+        String[] row = (item.url() + "\n").split("\n", -1);
+        String url = row[0], based = row[1];
         Cached c = cache.get(url);
         if (c != null && System.currentTimeMillis() - c.time >= CACHE_MS) c = null;
         // A playlist's other episodes: startPlayback() gives the external player the play route's address as it is (the player
@@ -256,11 +253,6 @@ public final class NarutoBased extends Plugin {
         String best = c == null ? "" : Rows.best(c.map);
         String play = best.isEmpty() ? url : best;
         return new Stream(play, Map.of(), list, List.of(), "", "", "", based, animeOf(based));
-    }
-
-    private String page(String url) {
-        String p = pages.get(url);
-        return p == null ? "" : p;
     }
 
     private static boolean hasUrl(List<Track> list, String url) {
@@ -280,9 +272,9 @@ public final class NarutoBased extends Plugin {
     // The best height the player route lists for "Where to watch"; the answer is kept for the play (qualityCache).
     @Override
     public int best(Item item) {
-        String url = item.url() == null ? "" : item.url();
-        Cached c = cache.get(url);
-        if (c == null || System.currentTimeMillis() - c.time >= CACHE_MS) c = resolve(url, page(url));
+        String[] row = (item.url() + "\n").split("\n", -1);
+        Cached c = cache.get(row[0]);
+        if (c == null || System.currentTimeMillis() - c.time >= CACHE_MS) c = resolve(row[0], row[1]);
         return c == null ? 0 : Rows.height(c.map);
     }
 

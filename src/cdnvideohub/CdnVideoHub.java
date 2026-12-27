@@ -42,7 +42,7 @@ public final class CdnVideoHub extends Plugin {
         }
         List<Item> out = new ArrayList<>();
         for (Item i : Rows.items(playlist, title.season, title.episode)) {
-            out.add(i.voice().isEmpty() && title.season == 0 ? new Item(title.name(), i.quality(), i.url(), i.headers()) : i);
+            out.add(i.voice().isEmpty() && title.season == 0 ? new Item(title.card, i.quality(), i.url(), i.headers()) : i);
         }
         return out;
     }

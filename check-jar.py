@@ -13,7 +13,7 @@ dexdump, versions, dex, main, api = sys.argv[1:]
 # What came with an API number: a plugin that says less would be given to a LampaX without it
 # (a plugin's own class stands before a method it inherits, so those of Plugin itself are told by their name and signature)
 CAME = {2: r"RatingPlugin(\$Score)?;|Plugin\$(Audio|Kept|Problem|Check|Reply|Choice|Done|Answer|Socket|Heard|Anime|Own|WatchOrder|PartSeason|PartRow)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
-           r"|Plugin;\.(appKey|badKey|yummy):|Plugin\$Title;\.(picked|choices|page|card|place|part|original|filmName|filmOriginals|watchOrder|order|own):|Plugin\$Stream;\.(skips|voices|key|source|anime):"
+           r"|Plugin;\.(appKey|badKey|yummy):|Plugin\$Title;\.(picked|choices|page|card|place|part|original|filmName|filmOriginals|watchOrder|order|own|showName|showOriginal|showImdb|showYear):|Plugin\$Stream;\.(skips|voices|key|source|anime):"
            r"|Plugin\$Stream;\.<init>:\(Ljava/lang/String;Ljava/util/Map;(Ljava/util/List;){2}Ljava"
            r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"
            r"|;\.(players|local):\(Ljava/lang/String;\)Ljava/lang/String;|;\.(serveAll|checkHosts|checked):|;\.quality:\(Ljava/util/Collection;\)Ljava/lang/String;"
@@ -37,11 +37,12 @@ def method_since(c, m, seen=()):
     return None
 
 
-bad, cls = set(), ""
+bad, cls, classes = set(), "", set()
 for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True, errors="replace", check=True).stdout.splitlines():
     m = re.search(r"Class descriptor\s+: 'L([^;]+);'", line)
     if m:
         cls = m.group(1)
+        classes.add(cls)
         if not cls.startswith(package) and cls != "com/android/tools/r8/RecordTag":
             bad.add("{} isn't in the package of {}".format(cls, main))
         continue
@@ -55,5 +56,7 @@ for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True,
     for c in re.findall(r"L(local/lampanative/[^;]+);", line):
         if not re.match(r"local/lampanative/((Rating)?Plugin|Releases|Debrid)(\$|$)", c):
             bad.add("{} uses the app's {}, only Plugin, RatingPlugin, Releases and Debrid are for plugins".format(cls, c))
+if main.replace(".", "/") not in classes:
+    bad.add("there is no class {} in it: see \"class\" in plugin.json".format(main))
 if bad:
     sys.exit("\n".join(sorted(bad)))

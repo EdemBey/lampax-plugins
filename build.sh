@@ -168,6 +168,14 @@ for jar in glob.glob(path("plugins", "*.jar")):
     if "plugins/" + os.path.basename(jar) not in [v["file"] for v in versions if "file" in v]:
         os.remove(jar)
 
+for v in versions:
+    if "file" in v:
+        if not os.path.exists(path(v["file"])):
+            raise SystemExit("{} is missing: bring it back (git checkout plugins)".format(v["file"]))
+        with open(path(v["file"]), "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != v["sha256"]:
+                raise SystemExit("{} isn't what was signed: bring it back (git checkout plugins)".format(v["file"]))
+
 # An example stays for LampaX 1.8, where it is installed from here; newer ones have its source built in and aren't offered it.
 index = json.dumps({"name": repo["name"], "plugins": plugins, "versions": [v for v in versions if v["id"] not in examples]}, ensure_ascii=False, separators=(",", ":"))
 sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key],
