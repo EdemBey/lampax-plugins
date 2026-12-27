@@ -53,11 +53,12 @@ public final class Turbo extends Plugin {
     private final Keep<String> embeds = new Keep<>();
     private final Keep<JSONArray> lists = new Keep<>();
     // Row metadata (its embed and place) that open() needs, as the app's built-in source carried them on the row; PLUGIN
-    // rows have only voice, quality and url. Bounded like the CDN edges it used to keep.
+    // rows have only voice, quality and url. Bounded, but past a long playlist: 25 episodes of ten voices in five qualities are
+    // 1250, and a row of the list still on the screen must keep its voice menu.
     private final Map<String, Ref> refs = Collections.synchronizedMap(new LinkedHashMap<String, Ref>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Ref> e) {
-            return size() > 600;
+            return size() > 5000;
         }
     });
 
