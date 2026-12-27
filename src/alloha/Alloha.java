@@ -453,8 +453,15 @@ public final class Alloha extends Player {
     // streamed as it comes with the headers a player reads.
     private Answer segment(Map<String, String> query, String range) {
         String key = query.get("k") == null ? "" : query.get("k");
-        String url = relocate(key, query.get("u") == null ? "" : query.get("u"));
+        String asked = query.get("u") == null ? "" : query.get("u"), url = relocate(key, asked);
         if (!cdn(url)) return text(403, "not a cdn address");
+        try {
+            revive(key);
+        } catch (Exception e) {
+            Log.w(TAG, "playproxy: segment not asked, " + e.getMessage());
+            return text(503, "session blocked");
+        }
+        url = relocate(key, asked);
         for (int attempt = 0; ; attempt++) {
             Answer c = null;
             try {
@@ -467,7 +474,7 @@ public final class Alloha extends Player {
                     Log.w(TAG, "playproxy: segment " + code + " " + vd + ", recovering");
                     shut(c);
                     recover(key, blocked(vd));
-                    url = relocate(key, url); // the refresh may have moved the file
+                    url = relocate(key, asked); // the refresh may have moved the file
                     continue;
                 }
                 if (code >= 300 && code < 400) {
@@ -481,7 +488,7 @@ public final class Alloha extends Player {
                     Log.w(TAG, "playproxy: segment HTTP " + code + " " + vd);
                     return text(code, "segment HTTP " + code);
                 }
-                seen(key, query.get("t"), c.headers().get("content-length"));
+                seen(key, query.get("n"), query.get("t"), c.headers().get("content-length"));
                 Map<String, String> out = new LinkedHashMap<>();
                 String type = c.headers().get("content-type");
                 out.put("Content-Type", type == null || type.isEmpty() ? BYTES : type);

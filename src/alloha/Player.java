@@ -59,6 +59,7 @@ abstract class Player extends Plugin {
     private final ConcurrentMap<String, FutureTask<Info>> pending = new ConcurrentHashMap<>();
     final ConcurrentMap<String, Long> failures = new ConcurrentHashMap<>();  // episode key -> quiet until
     final ConcurrentMap<String, Long> blocks = new ConcurrentHashMap<>();    // episode key -> quiet until
+    private final ConcurrentMap<String, Info> parked = new ConcurrentHashMap<>(); // blocked with no new session: the viewer's place waits for one
     private final ConcurrentMap<String, Long> refreshes = new ConcurrentHashMap<>(); // episode key -> last refresh
     // What the routes need of an episode: the page its key stands for, the quality last asked for, the directory the
     // player's playlist sits in and the one a refresh moved it to, and a recovery arriving while another runs.
@@ -153,7 +154,7 @@ abstract class Player extends Plugin {
         final String clientSessionId = randomHex();
         volatile String q;         // the quality being played
         volatile String track;     // the audioId of the track being played: the reports' track_id
-        volatile double pos = Double.NaN;
+        volatile Place place = new Place();
         volatile double reportedPos = Double.NaN;
         final AtomicLong bytes = new AtomicLong();
         long bytesReported;        // the tick's alone
@@ -394,6 +395,7 @@ abstract class Player extends Plugin {
             }
         }
         info = prepared(src);
+        parked.remove(key); // opened anew: it reports from where the player starts now
         String url = qualities.get(label);
         String masterUrl = url;
         Got a = signed(key, url);
@@ -435,6 +437,7 @@ abstract class Player extends Plugin {
      */
     void recover(String key, boolean blocked) throws Exception {
         if (key == null || System.currentTimeMillis() < until(recovered, key)) return;
+        if (blocked && System.currentTimeMillis() < until(blocks, key)) throw new IOException("the block isn't over"); // a segment asked before it
         FutureTask<Boolean> task = new FutureTask<>(() -> {
             try {
                 ladder(key, blocked);
@@ -466,6 +469,28 @@ abstract class Player extends Plugin {
         }
     }
 
+    // How long one segment waits out a block; the player waits two minutes for an answer, and asks some five times.
+    private static final long HOLD = TimeUnit.SECONDS.toMillis(45);
+
+    /**
+     * A segment of an episode the CDN blocked, with no new session to be had then: it waits until the block's quiet minute is
+     * over and one more session is asked for. Refused at once, the player used up its tries in twenty seconds and gave up.
+     */
+    void revive(String key) throws Exception {
+        long end = System.currentTimeMillis() + HOLD;
+        while (key != null && !closed && parked.containsKey(key) && !infos.containsKey(key)) {
+            long now = System.currentTimeMillis();
+            for (Info x : infos.values()) if (x.ws != null) throw new IOException("another episode plays"); // its socket would go
+            if (now >= until(blocks, key)) {
+                refreshes.remove(key); // the quiet minute was the wait
+                recover(key, true);
+                return;
+            }
+            if (now >= end) throw new IOException("the block isn't over");
+            Thread.sleep(500);
+        }
+    }
+
     // blocked: the CDN said session_blocked or client_blocked, so the cheap step is skipped, it would be refused again.
     private void ladder(String key, boolean blocked) throws Exception {
         Info info = infos.get(key);
@@ -485,6 +510,7 @@ abstract class Player extends Plugin {
                 Log.w(TAG, "alloha: the old ids are stale, " + e.getMessage());
             }
         }
+        if (blocked && info != null) parked.put(key, info); // before it goes: the segments that come meanwhile wait (revive)
         long now = System.currentTimeMillis();
         Long at = refreshes.get(key);
         if (at != null && now - at < REFRESH_EVERY) throw new IOException("refreshed " + (now - at) / 1000 + "s ago");
@@ -495,18 +521,28 @@ abstract class Player extends Plugin {
         }
         String src = page(key);
         if (src == null) throw new IOException("proxy: unknown episode");
-        Info next = info(src);
-        String wanted = want.get(key);
-        Map<String, String> qualities = qualitiesOf(next, voice.get(key)); // the voice the player holds, not the row's
-        String label = wanted != null && qualities.containsKey(wanted) ? wanted : best(qualities);
-        next.q = label;
-        next.track = trackOf(next, voice.get(key)); // set before the socket opens, as in playlist()
-        next = prepared(src); // also opens the socket: without its edge hash the master gets a 401
-        if (blocked && info != null) { // refreshEpisode in alloha.mjs: the position and bytes carry over to the new session
-            next.pos = info.pos;
-            next.reportedPos = info.reportedPos;
-            next.bytes.set(info.bytes.get());
+        Info next;
+        Map<String, String> qualities;
+        String label;
+        try {
+            next = info(src);
+            String wanted = want.get(key);
+            qualities = qualitiesOf(next, voice.get(key)); // the voice the player holds, not the row's
+            label = wanted != null && qualities.containsKey(wanted) ? wanted : best(qualities);
+            next.q = label;
+            next.track = trackOf(next, voice.get(key)); // set before the socket opens, as in playlist()
+            Info was = parked.get(key);
+            if (was != null) { // refreshEpisode in alloha.mjs: the position and bytes carry over; before the socket's first report, which names them
+                next.place = was.place;
+                next.reportedPos = was.reportedPos;
+                next.bytes.set(was.bytes.get());
+            }
+            next = prepared(src); // also opens the socket: without its edge hash the master gets a 401
+        } catch (Exception e) {
+            if (blocked) refreshes.remove(key); // nothing was refreshed, and the block's quiet minute says when to ask again
+            throw e;
         }
+        parked.remove(key);
         String url = label == null ? null : qualities.get(label);
         if (url != null) {
             try {
@@ -770,7 +806,7 @@ abstract class Player extends Plugin {
             @Override
             public void opened(Socket socket) {
                 Log.i(TAG, "alloha: ws open");
-                report(s, socket, "playback_start", s.pos); // a lost report is no loss: the socket still carries the edge hash
+                report(s, socket, "playback_start", s.place.at); // a lost report is no loss: the socket still carries the edge hash
             }
 
             @Override
@@ -784,7 +820,7 @@ abstract class Player extends Plugin {
                         s.edge = edge; // credentials: never logged
                         boolean first = ready.getCount() > 0;
                         ready.countDown();
-                        if (first && !s.paused) report(s, socket, "resumed", s.pos);
+                        if (first && !s.paused) report(s, socket, "resumed", s.place.at);
                     }
                 } catch (Exception e) {
                     // not json: a report's echo, nothing to sign with
@@ -834,17 +870,15 @@ abstract class Player extends Plugin {
     }
 
     // What the segment route saw of a segment the CDN served (the /s handler of alloha.mjs): the second it starts at, and
-    // the bytes it brings. Only an episode whose socket is open has a session to report.
-    void seen(String key, String t, String length) {
+    // the bytes it brings, when it is the viewer's (Place). Only an episode whose socket is open has a session to report.
+    void seen(String key, String n, String t, String length) {
         Info live = key == null ? null : infos.get(key);
         if (live == null || live.ws == null || live.edge == null) return;
-        if (t != null && !t.isEmpty()) {
-            try {
-                double at = Double.parseDouble(t);
-                if (Double.isFinite(at)) live.pos = at;
-            } catch (NumberFormatException e) {
-                // not a second: the position stays
-            }
+        if (t == null || n == null) return; // an init map or a key
+        try {
+            if (!live.place.served(Integer.parseInt(n), Double.parseDouble(t))) return; // not the viewer's: neither his place nor his bytes
+        } catch (NumberFormatException e) {
+            return;
         }
         try {
             live.bytes.addAndGet(Math.max(0, Long.parseLong(length == null ? "0" : length.trim())));
@@ -921,6 +955,7 @@ abstract class Player extends Plugin {
                 }
             }
         }
+        for (Iterator<Info> it = parked.values().iterator(); it.hasNext(); ) if (now - it.next().used > INFO_TTL) it.remove();
         drop(failures, until -> now >= until);
         drop(blocks, until -> now >= until);
         drop(recovered, until -> now - (until - RECOVER_QUIET) > RECOVERED_KEPT);
@@ -933,7 +968,8 @@ abstract class Player extends Plugin {
         for (Map<String, String> m : Arrays.asList(origins, moves)) {
             for (Iterator<String> it = m.keySet().iterator(); it.hasNext(); ) {
                 String k = it.next();
-                if (!infos.containsKey(k) && !pending.containsKey(k) && !recoveries.containsKey(k) && !refreshes.containsKey(k)) it.remove();
+                if (!infos.containsKey(k) && !pending.containsKey(k) && !recoveries.containsKey(k) && !refreshes.containsKey(k)
+                    && !parked.containsKey(k)) it.remove();
             }
         }
     }
@@ -941,7 +977,7 @@ abstract class Player extends Plugin {
     // Like the player: playing only while the position moves, one paused when it stops, and resumed before the next
     // playing. The decision is Sign.tick; this carries it out.
     private void playback(Info s) {
-        double pos = s.pos;
+        double pos = s.place.at;
         Sign.Tick t = Sign.tick(pos, s.reportedPos, s.paused, type -> report(s, s.ws, type, pos));
         s.paused = t.paused();
         s.reportedPos = t.reportedPos();
@@ -961,7 +997,7 @@ abstract class Player extends Plugin {
             boolean first = !s.viewStarted;
             s.viewStarted = true;
             String json = Sign.events(Sign.param(s.src, "token"), Web.encode(PARENT + "/"), s.audio, q, m,
-                s.pos, played, bytes, bytes - s.bytesReported, s.playerInitAt, s.lastFlush, s.clientSessionId,
+                s.place.at, played, bytes, bytes - s.bytesReported, s.playerInitAt, s.lastFlush, s.clientSessionId,
                 randomHex(), first, now);
             s.bytesReported = bytes;
             s.lastFlush = now;

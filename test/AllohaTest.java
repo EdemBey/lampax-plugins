@@ -297,7 +297,7 @@ final class AllohaTest {
     private static void testBytesAreTheTextInUtf8() {
         String pl = "#EXTM3U\n#EXTINF:6.0,\r\nseg 1.ts\n\n#EXTINF:4.0,\nсег-2.ts";
         assert new String(Hls.bytes(pl, "k"), StandardCharsets.UTF_8).equals(Hls.rewrite(pl, "k"));
-        assert Hls.rewrite(pl, "k").endsWith("&t=6\n") : Hls.rewrite(pl, "k");
+        assert Hls.rewrite(pl, "k").endsWith("&t=6&n=1\n") : Hls.rewrite(pl, "k");
     }
 
     private static void testEachLineIsMappedBeforeItIsRewritten() {
@@ -309,7 +309,7 @@ final class AllohaTest {
     private static void testKeyUriGetsNoPositionAndTagsStay() {
         String out = Hls.rewrite("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXTINF:6.006,\ns.ts\n", "a b");
         assert out.contains("URI=\"/seg?u=k.bin&k=a%20b\"") : out;
-        assert out.contains("#EXTINF:6.006,\n/seg?u=s.ts&k=a%20b&t=0\n") : out;
+        assert out.contains("#EXTINF:6.006,\n/seg?u=s.ts&k=a%20b&t=0&n=0\n") : out;
     }
 
     // ---- alloha-sign.test.mjs (skipsOf), the host rules, the search and the bnsi reading
@@ -343,6 +343,17 @@ final class AllohaTest {
         for (String none : new String[] {null, "", "junk"}) {
             assert slots(Sign.skipsOf(none)).equals("[intro, credits] [] []") : none;
         }
+    }
+
+    // The box's log of 2026-12-27: the player's pictures for seeking asked for segments all over the episode.
+    private static void testPlaceIsTheViewersAlone() {
+        Place p = new Place();
+        assert p.served(190, 840) && p.at == 840 : "the first one, wherever he starts";
+        assert !p.served(272, 1200) && !p.served(25, 110) && p.at == 840 : p.at;
+        assert p.served(191, 844.4) && !p.served(191, 844.4) && !p.served(211, 928) && !p.served(4, 20) && p.at == 844.4 : p.at;
+        assert p.served(192, 848.8) && p.at == 848.8;
+        assert !p.served(20, 88) && p.at == 848.8 : "a seek: one alone isn't one yet";
+        assert !p.served(300, 1320) && p.served(21, 92.4) && p.served(22, 96.8) && p.at == 96.8 : p.at;
     }
 
     private static void testIframeAndSubtitleHostRules() {
@@ -454,7 +465,7 @@ final class AllohaTest {
     // The app's local server has another plugin's paths under /p/<id>: the segments' path is the one it gave.
     private static void testSegmentsAtThePathGiven() {
         String out = new String(Hls.bytes("#EXTM3U\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:6,\ns.ts\n", "k", "/p/alloha/seg", l -> l), StandardCharsets.UTF_8);
-        assert out.equals("#EXTM3U\n#EXT-X-MAP:URI=\"/p/alloha/seg?u=i.mp4&k=k\"\n#EXTINF:6,\n/p/alloha/seg?u=s.ts&k=k&t=0\n") : out;
+        assert out.equals("#EXTM3U\n#EXT-X-MAP:URI=\"/p/alloha/seg?u=i.mp4&k=k\"\n#EXTINF:6,\n/p/alloha/seg?u=s.ts&k=k&t=0&n=0\n") : out;
     }
 
     // Ten minutes and eight titles, as the app's own sources keep theirs; a title put again is the newest.
@@ -511,6 +522,7 @@ final class AllohaTest {
         testSkipsOf();
         testIframeAndSubtitleHostRules();
         testHostNamedByTheSearch();
+        testPlaceIsTheViewersAlone();
         testBnsiReading();
         testSearchByIds();
         testSeasonsAndVoices();

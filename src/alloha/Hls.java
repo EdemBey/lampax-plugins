@@ -16,7 +16,7 @@ final class Hls {
 
     /**
      * The playlist with every URI pointing at this proxy: a segment carries the second it starts at (the sum of the
-     * #EXTINF above it), an init map, a key or another playlist does not.
+     * #EXTINF above it) and its number, an init map, a key or another playlist does not.
      */
     static String rewrite(String text, String key) {
         return new String(bytes(text, key), StandardCharsets.UTF_8);
@@ -37,6 +37,7 @@ final class Hls {
     // seg: the path the local server has the segments at.
     static byte[] bytes(String text, String key, String seg, Each each) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(text.length() + text.length() / 2);
+        int n = 0;             // the next segment's number
         double at = 0;         // the second of the episode the next segment starts at
         double duration = -1;  // of the #EXTINF above it, -1 when there is none
         boolean variant = false; // the URI under an #EXT-X-STREAM-INF is a playlist, not a segment
@@ -54,7 +55,8 @@ final class Hls {
                 variant = line.startsWith("#EXT-X-STREAM-INF");
                 put = tags(line, key, seg);
             } else {
-                put = proxied(line, key, variant || duration < 0 ? -1 : (int) Math.floor(at), seg);
+                boolean segment = !variant && duration >= 0;
+                put = proxied(line, key, seg) + (segment ? "&t=" + (int) Math.floor(at) + "&n=" + n++ : "");
                 if (!variant && duration > 0) at += duration;
                 duration = -1;
                 variant = false;
@@ -83,14 +85,14 @@ final class Hls {
         Matcher m = ATTRIBUTE.matcher(line);
         StringBuffer b = new StringBuffer(line.length() + 64); // appendReplacement takes a StringBuilder only from API 34
         while (m.find()) {
-            m.appendReplacement(b, Matcher.quoteReplacement("URI=\"" + proxied(m.group(1), key, -1, seg) + "\""));
+            m.appendReplacement(b, Matcher.quoteReplacement("URI=\"" + proxied(m.group(1), key, seg) + "\""));
         }
         m.appendTail(b);
         return b.toString();
     }
 
-    private static String proxied(String uri, String key, int t, String seg) {
+    private static String proxied(String uri, String key, String seg) {
         if (uri.isEmpty()) return uri;
-        return seg + "?u=" + Web.encode(uri) + "&k=" + Web.encode(key) + (t < 0 ? "" : "&t=" + t);
+        return seg + "?u=" + Web.encode(uri) + "&k=" + Web.encode(key);
     }
 }
