@@ -1,6 +1,7 @@
 package lampax.alloha;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -24,19 +25,35 @@ final class Api {
     private Api() {}
 
     private static final Pattern IFRAME_HOST = Pattern.compile("(.+\\.)?(stravers\\.live|standoffyc\\.com)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SUBTITLE_HOST = Pattern.compile("(.+\\.)?userplay\\.live", Pattern.CASE_INSENSITIVE);
+    // A public host's name: no address of the device or of its network (127.0.0.1, localhost).
+    private static final Pattern PUBLIC_HOST = Pattern.compile("([a-z0-9-]+\\.)+[a-z]{2,}", Pattern.CASE_INSENSITIVE);
+    static final int NAMED = 8;
 
-    // isAllowedIframe(): https on Alloha's own domains only (standoffyc.com since December 2026).
-    // shortcut: a list by hand, add the next domain when skip marks and subtitles of a playlist's later episodes go missing.
-    static boolean isAllowedIframe(String u) {
-        Web.Url x = u == null ? null : Web.parse(u);
-        return x != null && x.scheme().equals("https") && IFRAME_HOST.matcher(x.host()).matches();
+    // https on a public name, no port, no user.
+    private static boolean open(Web.Url x) {
+        return x != null && x.scheme().equals("https") && x.port().isEmpty() && x.userinfo().isEmpty() && PUBLIC_HOST.matcher(x.host()).matches();
     }
 
-    // The /sub.vtt rule: only Alloha's CDN (https, no port, userplay.live), since the helper must not fetch arbitrary hosts.
-    static boolean isSubtitleHost(String u) {
+    // The hosts the search's own answers named, a line each, with this player page's: Alloha moves (standoffyc.com in December
+    // 2026), and the API names the new address before any list here does. The last NAMED of them; the same text when nothing is new.
+    static String named(String hosts, String page) {
+        if (page == null || isAllowedIframe(page, hosts) || !open(Web.parse(page))) return hosts;
+        List<String> all = new ArrayList<>(Arrays.asList((hosts + "\n" + Web.parse(page).host()).trim().split("\n")));
+        while (all.size() > NAMED) all.remove(0);
+        return String.join("\n", all);
+    }
+
+    // isAllowedIframe(): https on Alloha's own domains, or on a host its search named (named()), that very one.
+    static boolean isAllowedIframe(String u, String hosts) {
         Web.Url x = u == null ? null : Web.parse(u);
-        return x != null && x.scheme().equals("https") && x.port().isEmpty() && SUBTITLE_HOST.matcher(x.host()).matches();
+        return x != null && x.scheme().equals("https")
+            && (IFRAME_HOST.matcher(x.host()).matches() || open(x) && Arrays.asList(hosts.split("\n")).contains(x.host()));
+    }
+
+    // What /sub.vtt may fetch: any public https address, as it is the one Alloha's signed answer gives for the episode's track,
+    // never the caller's. alloha.mjs allows userplay.live alone, which would end with that domain.
+    static boolean isSubtitleHost(String u) {
+        return u != null && open(Web.parse(u));
     }
 
     private static Iterator<String> keys(JSONObject o) {

@@ -346,12 +346,32 @@ final class AllohaTest {
     }
 
     private static void testIframeAndSubtitleHostRules() {
-        assert Api.isAllowedIframe("https://lutheran-as.stravers.live/?token=t");
-        assert Api.isAllowedIframe("https://sansa.standoffyc.com/?token=t") && !Api.isAllowedIframe("https://evilstandoffyc.com/");
-        assert !Api.isAllowedIframe("http://x.stravers.live/") && !Api.isAllowedIframe("https://stravers.live.evil.com/");
-        assert !Api.isAllowedIframe(null) && !Api.isAllowedIframe("junk");
-        assert Api.isSubtitleHost("https://cdn.userplay.live/a.vtt");
-        assert !Api.isSubtitleHost("https://cdn.userplay.live:8443/a.vtt") && !Api.isSubtitleHost("https://evil.com/a.vtt");
+        assert Api.isAllowedIframe("https://lutheran-as.stravers.live/?token=t", "");
+        assert Api.isAllowedIframe("https://sansa.standoffyc.com/?token=t", "") && !Api.isAllowedIframe("https://evilstandoffyc.com/", "");
+        assert !Api.isAllowedIframe("http://x.stravers.live/", "") && !Api.isAllowedIframe("https://stravers.live.evil.com/", "");
+        assert !Api.isAllowedIframe(null, "") && !Api.isAllowedIframe("junk", "");
+        assert Api.isSubtitleHost("https://cdn.userplay.live/a.vtt") && Api.isSubtitleHost("https://cdn.next-domain.com/a.vtt");
+        for (String bad : new String[] {null, "junk", "http://cdn.userplay.live/a.vtt", "https://cdn.userplay.live:8443/a.vtt",
+            "https://u:p@cdn.userplay.live/a.vtt", "https://127.0.0.1/a.vtt", "https://192.168.1.1/a.vtt", "https://localhost/a.vtt"}) {
+            assert !Api.isSubtitleHost(bad) : bad;
+        }
+    }
+
+    // Alloha moved: the host its search names is taken from then on, that very one.
+    private static void testHostNamedByTheSearch() {
+        String next = "https://Sansa.next-domain.com/?token=t";
+        assert !Api.isAllowedIframe(next, "");
+        String hosts = Api.named("", next);
+        assert hosts.equals("sansa.next-domain.com") && Api.named(hosts, next).equals(hosts) : hosts;
+        assert Api.isAllowedIframe(next, hosts) && Api.isAllowedIframe("https://sansa.next-domain.com/?token=t&season=2", hosts);
+        assert !Api.isAllowedIframe("http://sansa.next-domain.com/", hosts) && !Api.isAllowedIframe("https://other.next-domain.com/", hosts);
+        assert !Api.isAllowedIframe("https://sansa.next-domain.com:8443/", hosts);
+        assert Api.named("", "https://a.stravers.live/").isEmpty() : "known already";
+        for (String bad : new String[] {null, "", "junk", "http://a.com/", "https://127.0.0.1/", "https://localhost/", "https://a.com:8443/", "https://[::1]/"}) {
+            assert Api.named(hosts, bad).equals(hosts) && !Api.isAllowedIframe(bad, hosts) : bad;
+        }
+        for (int i = 0; i < Api.NAMED; i++) hosts = Api.named(hosts, "https://h" + i + ".com/");
+        assert hosts.split("\n").length == Api.NAMED && !Api.isAllowedIframe(next, hosts) && Api.isAllowedIframe("https://h7.com/", hosts) : hosts;
     }
 
     private static void testBnsiReading() throws Exception {
@@ -490,6 +510,7 @@ final class AllohaTest {
         testOwnServerAnswers();
         testSkipsOf();
         testIframeAndSubtitleHostRules();
+        testHostNamedByTheSearch();
         testBnsiReading();
         testSearchByIds();
         testSeasonsAndVoices();

@@ -170,8 +170,24 @@ public final class Alloha extends Player {
             found = own(token, query);
             if (found.isEmpty() && !again.isEmpty()) found = own(token, again);
         }
+        trust(found);
         if (found.isEmpty()) Log.w(TAG, "alloha: nothing for " + t.type + " " + t.tmdb + (token.isEmpty() ? " (no own token)" : " (own token)"));
         return found;
+    }
+
+    private static final String HOSTS = "hosts"; // kept across starts: the player asks an episode's marks after the app was gone too
+
+    // The hosts of the player pages the search named are Alloha's from now on (Api.named).
+    private synchronized void trust(List<String[]> found) {
+        String had = option(HOSTS), now = had;
+        for (String[] f : found) now = Api.named(now, f[2]);
+        if (now.equals(had)) return;
+        option(HOSTS, now);
+        Log.i(TAG, "alloha: a new domain, " + now.substring(now.lastIndexOf('\n') + 1));
+    }
+
+    private boolean allowed(String page) {
+        return Api.isAllowedIframe(page, option(HOSTS));
     }
 
     private List<String[]> own(String token, String query) throws IOException {
@@ -243,7 +259,7 @@ public final class Alloha extends Player {
         }
         if (url == null) throw new Problem(NO_LINK); // the local server isn't running
         Info info = infos.get(key);
-        boolean allowed = Api.isAllowedIframe(src);
+        boolean allowed = allowed(src);
 
         // The player's quality menu: every quality the resolved episode lists, best first, each as the local server's address
         // for it (the link is the chosen one's: the same string, so the player starts on it).
@@ -309,7 +325,7 @@ public final class Alloha extends Player {
     @Override
     public int best(Item item) {
         String src = item == null || item.url() == null ? "" : item.url();
-        if (!src.startsWith("http") || !Api.isAllowedIframe(src)) return 0;
+        if (!src.startsWith("http") || !allowed(src)) return 0;
         try {
             int max = 0;
             Info info = info(src);
@@ -365,14 +381,14 @@ public final class Alloha extends Player {
             // alloha.mjs asks by the iframe url; the app's own address names the episode by its key (the item's query).
             // The plugin's item (LampaX Mobile's AndroidJS hands it to DDD) names the episode by its iframe url and voice.
             String src = query.get("url");
-            if (src != null && Api.isAllowedIframe(src)) return send(200, JSON, voiceovers(key(src), Sign.param(src, "audio")));
+            if (src != null && allowed(src)) return send(200, JSON, voiceovers(key(src), Sign.param(src, "audio")));
             String k = query.get("k");
             if (k == null || !known(k)) return text(400, "bad url");
             return send(200, JSON, voiceovers(k, query.get("a")));
         }
         if (!EPISODE.contains(path)) return null;
         String src = query.get("url");
-        if (!Api.isAllowedIframe(src)) return text(400, "bad url");
+        if (!allowed(src)) return text(400, "bad url");
         if ("/page".equals(path) || "/tracks".equals(path)) {
             Page page = playerPage(src);
             return send(page.code(), JSON, page.fileList());
@@ -412,7 +428,7 @@ public final class Alloha extends Player {
         // url, the voice in its &audio=; the app's own links name it by key.
         String src = query.get("url");
         if (src != null) {
-            if (!Api.isAllowedIframe(src)) return text(400, "bad url");
+            if (!allowed(src)) return text(400, "bad url");
             key = key(src);
             audio = Sign.param(src, "audio");
         }
@@ -498,7 +514,7 @@ public final class Alloha extends Player {
         Web.Url target = sub == null ? null : Web.parse(sub.src());
         if (sub == null) why = "no such label";
         else if (target == null) why = "bad url";
-        else if (!Api.isSubtitleHost(sub.src())) why = "foreign host"; // the helper must not fetch arbitrary hosts
+        else if (!Api.isSubtitleHost(sub.src())) why = "foreign host";
         else {
             text = subtitle(info, target.href());
             if (text == null) why = "cdn";
