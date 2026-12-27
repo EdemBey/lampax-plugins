@@ -430,7 +430,7 @@ final class Rows {
             ReleaseTags.isPack(tagged));
         // bytes: a parser's are exact; Torrentio's are its "4.5 GB", which the app reads itself
         return new Releases.Release(e.hash(), e.fileIdx(), e.filename(), e.title(), e.size(), x.has("bytes") ? x.optDouble("bytes", 0) : 0, e.seeders(),
-            x.optInt("peers", 0), e.tracker(), x.optString("date", ""), e.languages(), e.badges(), tags, lacksEpisode(e.title(), episode), e.direct());
+            x.optInt("peers", 0), e.tracker(), x.optString("date", ""), e.languages(), e.badges(), tags, lacksEpisode(e.title(), episode), !e.direct().isEmpty());
     }
 
     // ---- a release's name and the episodes it has

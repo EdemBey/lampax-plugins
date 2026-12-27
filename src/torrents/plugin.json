@@ -1,1 +1,1 @@
-{"id":"torrents","name":"Torrents","version":1,"api":2,"class":"lampax.torrents.Torrents","bundled":true,"date":"2026-12-27","about":"Поиск торрентов: Torrentio, Comet, MaxVol и Jacred. Перенесён из приложения"}
+{"id":"torrents","name":"Torrents","version":2,"api":2,"class":"lampax.torrents.Torrents","bundled":true,"date":"2026-12-27","about":"Поиск торрентов: Torrentio, Comet, MaxVol и Jacred. Перенесён из приложения"}

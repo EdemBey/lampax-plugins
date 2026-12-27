@@ -286,7 +286,7 @@ public final class TorrentsTest {
         Releases.Release r = Rows.shown(Rows.entries(streams()).get(0), 0);
         assert r.hash().equals(A) && r.file() == 4 && r.name().equals("Other.mkv") && r.title().equals("Dune.Part.Two.2160p.REMUX.HDR.Atmos.mkv") : r;
         assert r.size().equals("69.35 GB") && r.bytes() == 0 && r.seeders() == 359 && r.peers() == 0 && r.date().isEmpty() && r.tracker().equals("Rutracker") : r;
-        assert r.languages().equals(List.of("RU")) && r.badges().equals(List.of("4K", "HDR", "REMUX", "Atmos")) && r.link().contains("/resolve/") : r;
+        assert r.languages().equals(List.of("RU")) && r.badges().equals(List.of("4K", "HDR", "REMUX", "Atmos")) && r.cached() : r;
         Releases.Tags t = r.tags();
         assert t.quality().equals("4K") && t.res().equals("4K") && t.hdr().equals(List.of("HDR")) && t.source().equals("Remux") && t.type().isEmpty() : t;
         assert t.audio().equals(List.of("RU")) && t.sound().equals(List.of("Atmos")) && t.videoCodec().isEmpty() && t.audioCodecs().isEmpty() && !t.pack() : t;
