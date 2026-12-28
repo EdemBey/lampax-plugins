@@ -726,34 +726,10 @@ abstract class Player extends Plugin {
     // shortcut: kept for the plugin's life, a few hundred booleans per title; drop with the title if it ever grows.
     private final ConcurrentMap<String, Boolean> uhds = new ConcurrentHashMap<>();
 
-    private static Iterator<String> keys(JSONObject o) {
-        return o == null ? Collections.<String>emptyIterator() : o.keys();
-    }
-
     void markUhd(JSONObject fileList, String src) {
-        JSONObject all = fileList.optJSONObject("all");
-        boolean serial = "serial".equals(fileList.optString("type"));
-        String base = src.replaceAll("&(translation|season|episode|audio)=[^&]*", "");
-        for (Iterator<String> a = keys(all); a.hasNext(); ) {
-            String top = a.next();
-            JSONObject mid = all.optJSONObject(top);
-            for (Iterator<String> b = keys(mid); b.hasNext(); ) {
-                String second = b.next();
-                JSONObject leaf = mid.optJSONObject(second);
-                for (Iterator<String> c = keys(leaf); c.hasNext(); ) {
-                    String third = c.next();
-                    JSONObject media = leaf.optJSONObject(third);
-                    if (media == null) continue;
-                    Object mark = media.opt("uhd");
-                    boolean uhd = Boolean.TRUE.equals(mark) || mark instanceof Number n && n.doubleValue() != 0
-                        || mark instanceof String t && !t.isEmpty() && !t.equals("0") && !t.equals("false");
-                    String key = Sign.episodeKey(base + "&translation=" + media.optString("id_translation")
-                        + (serial ? "&season=" + top + "&episode=" + second : ""));
-                    // Map.merge came with Android 7: a mark once set stays (one page's voices may share a translation)
-                    if (uhd) uhds.put(key, true);
-                    else uhds.putIfAbsent(key, false);
-                }
-            }
+        for (Map.Entry<String, Boolean> m : Api.uhdMarks(fileList, src).entrySet()) {
+            if (m.getValue()) uhds.put(m.getKey(), true);
+            else uhds.putIfAbsent(m.getKey(), false);
         }
     }
 

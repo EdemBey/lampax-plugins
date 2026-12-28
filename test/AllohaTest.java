@@ -453,6 +453,23 @@ final class AllohaTest {
         assert Api.token("{\"data\":[]}").isEmpty();
     }
 
+    // Season 1 with an episode 0 comes as an array (Harry Potter, TMDB 224377: its 4K voices read FHD, 2026-12-28), season 2 as an object.
+    private static void testUhdMarks() throws Exception {
+        String page = "https://a.stravers.live/?token_movie=m&translation=93&token=t", film = "https://a.stravers.live/?token_movie=f&token=t";
+        Map<String, Boolean> s = Api.uhdMarks(new JSONObject("{\"type\":\"serial\",\"all\":{"
+            + "\"1\":[{\"t93\":{\"id_translation\":93,\"uhd\":0}},{\"t66\":{\"id_translation\":66,\"uhd\":1},\"t85\":{\"id_translation\":85,\"uhd\":0}}],"
+            + "\"2\":{\"8\":{\"t66\":{\"id_translation\":66,\"uhd\":1}}}}}"), page);
+        String at = "https://a.stravers.live/?token_movie=m&token=t&translation=";
+        assert s.size() == 4 : s;
+        assert !s.get(Sign.episodeKey(at + "93&season=1&episode=0")) : s;
+        assert s.get(Sign.episodeKey(at + "66&season=1&episode=1")) : s;
+        assert !s.get(Sign.episodeKey(at + "85&season=1&episode=1")) : s;
+        assert s.get(Sign.episodeKey(at + "66&season=2&episode=8")) : s;
+        Map<String, Boolean> f = Api.uhdMarks(new JSONObject("{\"type\":\"movie\",\"all\":{\"theatrical\":{"
+            + "\"t66\":{\"BDRip\":{\"id_translation\":66,\"uhd\":\"1\"}},\"t68\":{\"BDRip\":{\"id_translation\":68,\"uhd\":\"0\"}}}}}"), film);
+        assert f.size() == 2 && f.get(Sign.episodeKey(film + "&translation=66")) && !f.get(Sign.episodeKey(film + "&translation=68")) : f;
+    }
+
     private static void testListQualityFromTheUhdMark() {
         // online_mod.js alloha filtred(): a voice the list marks uhd reads «360p ~ 2160p», so its badge is 4K before it plays
         assert Api.listQuality("WEB-DLRip", true).equals("360p ~ 2160p / WEB-DLRip");
@@ -527,6 +544,7 @@ final class AllohaTest {
         testSearchByIds();
         testSeasonsAndVoices();
         testToken();
+        testUhdMarks();
         testListQualityFromTheUhdMark();
         testSegmentsAtThePathGiven();
         testKeepIsTheAppsOwn();
