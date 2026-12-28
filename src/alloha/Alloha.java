@@ -462,6 +462,9 @@ public final class Alloha extends Player {
             return text(503, "session blocked");
         }
         url = relocate(key, asked);
+        // A closed range is a picture for seeking (DDD), maybe of the voice just left: refused, it opens no new session, or the
+        // video would lose its own. The video's segments are asked whole, or from a byte on.
+        boolean picture = range != null && !range.isEmpty() && !range.endsWith("-");
         for (int attempt = 0; ; attempt++) {
             Answer c = null;
             try {
@@ -470,10 +473,10 @@ public final class Alloha extends Player {
                 c = ask("GET", url, h, null, TIMEOUT, true);
                 int code = c.code();
                 String vd = c.headers().get("x-vd");
-                if (attempt == 0 && (code == 401 || code == 403 || code == 410)) {
+                if (attempt == 0 && !picture && (code == 401 || code == 403 || code == 410)) {
                     Log.w(TAG, "playproxy: segment " + code + " " + vd + ", recovering");
                     shut(c);
-                    recover(key, blocked(vd));
+                    if (blocked(vd) || !follow(key, asked)) recover(key, blocked(vd));
                     url = relocate(key, asked); // the refresh may have moved the file
                     continue;
                 }
