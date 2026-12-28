@@ -1,0 +1,1 @@
+{"id":"omdb","name":"OMDb","version":1,"api":2,"kind":"interface","part":"ratings","class":"lampax.omdb.Omdb","date":"2026-12-26","about":"Rotten Tomatoes и Metacritic в карточке фильма, по вашему ключу OMDb"}
