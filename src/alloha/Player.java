@@ -68,6 +68,7 @@ abstract class Player extends Plugin {
     private final ConcurrentMap<String, String> voice = new ConcurrentHashMap<>();    // episode key -> voice the player switched to
     private final ConcurrentMap<String, String> origins = new ConcurrentHashMap<>();  // episode key -> playlist's dir
     private final ConcurrentMap<String, String> moves = new ConcurrentHashMap<>();    // episode key -> dir after refresh
+    private final Given given = new Given();
     private final ConcurrentMap<String, Long> recovered = new ConcurrentHashMap<>();  // episode key -> quiet until
     private final ConcurrentMap<String, FutureTask<Boolean>> recoveries = new ConcurrentHashMap<>();
     private final Set<String> hosts = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>()); // the CDN's own hostnames
@@ -410,6 +411,7 @@ abstract class Player extends Plugin {
         }
         if (!text.startsWith("#EXTM3U")) throw new IOException("proxy: not a playlist, " + a.header("content-type"));
         origins.put(key, dir(url));
+        given.put(dir(url), label, audio);
         moves.remove(key); // the playlist the player is given sits where the player will ask for its segments
         info.meta.put(label, Sign.meta(masterUrl, master, text)); // what /events reports of the stream
         String base = url;
@@ -428,6 +430,39 @@ abstract class Player extends Plugin {
             a = get(relocate(key, url), headersFor(key));
         }
         return a;
+    }
+
+    /**
+     * A refused segment of another voice or quality than the session is opened for: the player plays that one, so the session goes
+     * over to it. Two playlists asked at once (a voice picked in the player) left the session with the one asked last while the
+     * player played the first, and every segment was refused (stream_token_invalid, the box, 2026-12-28). False: it is the
+     * session's own, so something else is wrong.
+     */
+    boolean follow(String key, String url) {
+        Given.Playlist of = given.of(dir(url));
+        if (of == null || key == null) return false;
+        synchronized (socket) { // as the ladder connects: the segments refused beside it wait, and find the session theirs
+            Info info = infos.get(key);
+            if (info == null) return false;
+            String track = trackOf(info, of.audio());
+            if (of.label().equals(info.q) && track.equals(info.track)) return false;
+            want.put(key, of.label());
+            voice.put(key, of.audio());
+            if (!dir(url).equals(origins.put(key, dir(url)))) moves.remove(key);
+            info.q = of.label();
+            info.track = track;
+            Log.i(TAG, "alloha: the session goes over to the voice being played");
+            close(info);
+            only(info);
+            try {
+                connect(info);
+            } catch (Exception e) {
+                recovered.remove(key); // the ladder goes on, with this voice
+                return false;
+            }
+            recovered.put(key, System.currentTimeMillis() + RECOVER_QUIET); // those that waited only ask again
+        }
+        return true;
     }
 
     /**

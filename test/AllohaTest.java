@@ -470,6 +470,19 @@ final class AllohaTest {
         assert f.size() == 2 && f.get(Sign.episodeKey(film + "&translation=66")) && !f.get(Sign.episodeKey(film + "&translation=68")) : f;
     }
 
+    // A segment's directory says which voice and quality the player plays; only the last eight playlists are kept.
+    private static void testGivenPlaylists() {
+        Given g = new Given();
+        g.put("https://cdn/ru/", "2160", "(Russian) Russian");
+        g.put("https://cdn/en/", "2160", null);
+        assert g.of("https://cdn/ru/").equals(new Given.Playlist("2160", "(Russian) Russian"));
+        assert g.of("https://cdn/en/").audio().isEmpty() && g.of("https://cdn/uk/") == null;
+        for (int i = 0; i < 6; i++) g.put("https://cdn/" + i + "/", "360", "");
+        g.put("https://cdn/ru/", "360", "ru"); // given again: the newest
+        g.put("https://cdn/6/", "360", "");
+        assert g.of("https://cdn/en/") == null && g.of("https://cdn/ru/").label().equals("360") && g.of("https://cdn/0/") != null;
+    }
+
     private static void testListQualityFromTheUhdMark() {
         // online_mod.js alloha filtred(): a voice the list marks uhd reads «360p ~ 2160p», so its badge is 4K before it plays
         assert Api.listQuality("WEB-DLRip", true).equals("360p ~ 2160p / WEB-DLRip");
@@ -545,6 +558,7 @@ final class AllohaTest {
         testSeasonsAndVoices();
         testToken();
         testUhdMarks();
+        testGivenPlaylists();
         testListQualityFromTheUhdMark();
         testSegmentsAtThePathGiven();
         testKeepIsTheAppsOwn();
