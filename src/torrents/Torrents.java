@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import local.lampanative.Releases;
@@ -132,17 +133,27 @@ public final class Torrents extends Releases {
         // the third-party parsers only when Settings turns them on (off by default), and by an IMDb id (not an OVA's Kitsu one)
         boolean byName = !name.isEmpty() && !id.startsWith("tt") && !id.startsWith("kitsu:");
         int season = q.season;
+        // a parser did, or none is to be asked: with no IMDb id an empty list is then "none", not a failure
+        AtomicBoolean answered = new AtomicBoolean(!parsersOn && (asked.isEmpty() || asked.startsWith("?")));
         FutureTask<List<Entry>> parsers = new FutureTask<>(() -> {
-            if (!asked.isEmpty() && !asked.startsWith("?")) return parsed(asked, List.<String>of(), season);
+            if (!asked.isEmpty() && !asked.startsWith("?")) return parsed(asked, List.<String>of(), season, answered);
             if (!parsersOn) return List.<Entry>of();
             if (asked.startsWith("?")) { // Auto for a CIS title: kp<id> first, the rest as without it when it finds nothing
-                List<Entry> first = parsed(asked.substring(1), List.<String>of(), season);
+                List<Entry> first = parsed(asked.substring(1), List.<String>of(), season, answered);
                 if (!first.isEmpty()) return first;
             }
-            if (byName) return parsed(Rows.parserQuery("", name, year), List.of(name), season);
+            if (byName) { // the original name first: the trackers' own for a Russian title, whose card may be in English
+                List<String> all = new ArrayList<>(q.names());
+                if (!all.contains(name)) all.add(name);
+                for (String n : all) {
+                    List<Entry> rows = parsed(Rows.parserQuery("", n, year), all, season, answered);
+                    if (!rows.isEmpty()) return rows;
+                }
+                return List.<Entry>of();
+            }
             if (!id.startsWith("tt")) return List.<Entry>of();
             List<String> names = q.names();
-            List<Entry> rows = parsed(q.imdb, names, season);
+            List<Entry> rows = parsed(q.imdb, names, season, answered);
             // the indexers don't know a new title's IMDb id yet (Тяжёлый люкс, tt52720249: 0 by id, 25 by name): by its
             // names then (TMDB's for that id, the card's own when given), each once, until one answers
             List<String> tried = new ArrayList<>();
@@ -154,7 +165,7 @@ public final class Torrents extends Releases {
                 tried.add(n);
                 List<String> also = new ArrayList<>(names);
                 if (!also.contains(n)) also.add(n);
-                rows = parsed(Rows.parserQuery("", n, year), also, season);
+                rows = parsed(Rows.parserQuery("", n, year), also, season, answered);
             }
             return rows;
         });
@@ -164,6 +175,7 @@ public final class Torrents extends Releases {
         new Thread(comet, "comet").start();
         List<Entry> tio = List.of();
         IOException failed = null;
+        boolean broken = false; // Kitsu's list or the parsers' search did not come to its end: an empty list is no "none"
         try {
             if (kept != null) tio = kept.list;
             else if (byName) failed = new IOException("no IMDb id: the parsers only"); // Torrentio knows titles by IMDb id alone
@@ -176,6 +188,7 @@ public final class Torrents extends Releases {
                 tio = Rows.merge(tio, torrentio(kitsu, keyed ? q.service : "", keyed ? q.key : ""));
             } catch (IOException e) {
                 Log.w(TAG, "torrentio " + kitsu + ": " + Rows.redact(String.valueOf(e), q.key)); // IMDb's list stays
+                broken = true;
             }
         }
         List<Entry> found;
@@ -183,6 +196,7 @@ public final class Torrents extends Releases {
             found = parsers.get();
         } catch (InterruptedException | ExecutionException e) {
             found = List.of();
+            broken = true;
         }
         try {
             tio = Rows.merge(tio, comet.get());
@@ -191,7 +205,7 @@ public final class Torrents extends Releases {
         }
         if (kept == null && failed == null) keptTio.put(held, new Listed(now, tio));
         List<Entry> list = Rows.dedupe(Rows.merge(found, tio));
-        if (list.isEmpty() && failed != null) throw failed;
+        if (list.isEmpty() && failed != null && (!byName || broken || !answered.get())) throw failed;
         listed.put(key, new Listed(now, list));
         return list;
     }
@@ -225,7 +239,7 @@ public final class Torrents extends Releases {
     // The plugin's searchParsers: GET https://<host>/api/v2.0/indexers/all/results?Query=<imdb> (it asks by IMDb id when it has
     // one, and we always do); a timeout, 5xx or network error cools that parser down 15 min, a 4xx doesn't. Never throws.
     // query: an IMDb id, else "<name> <year>"; names: the title's, to keep its rows (Rows.ofThis)
-    private List<Entry> parsed(String query, List<String> names, int season) {
+    private List<Entry> parsed(String query, List<String> names, int season, AtomicBoolean answered) {
         long now = System.currentTimeMillis();
         List<String> active = new ArrayList<>();
         for (String p : PARSERS) {
@@ -242,6 +256,7 @@ public final class Torrents extends Releases {
                 }
                 if (a.code != 200) continue;
                 JSONArray results = new JSONObject(a.body).optJSONArray("Results");
+                answered.set(true);
                 List<Entry> rows = Rows.parserEntries(results == null ? new JSONArray() : results, names, season);
                 if (!rows.isEmpty()) {
                     cooling.remove(p);
