@@ -310,6 +310,61 @@ public final class TorrentsTest {
         assert t.res().equals("1080p") && t.hdr().equals(List.of("HDR")) : t;
     }
 
+    // The app's side, which it keeps to its own package: reached by reflection. answers: a parser's by its query, null: HTTP 500.
+    // Jacred and Torrentio are always down.
+    private static Object app(String type, java.lang.reflect.InvocationHandler h) throws Exception {
+        Class<?> c = Class.forName("local.lampanative." + type);
+        return java.lang.reflect.Proxy.newProxyInstance(c.getClassLoader(), new Class<?>[] {c}, h);
+    }
+
+    private static void set(Object on, String field, Object value) throws Exception {
+        java.lang.reflect.Field f = local.lampanative.Plugin.class.getDeclaredField(field);
+        f.setAccessible(true);
+        f.set(on, value);
+    }
+
+    private static List<Releases.Release> found(java.util.function.UnaryOperator<String> answers, List<String> asked, String first, String parsers, int kitsu) throws Exception {
+        set(null, "app", app("Plugin$App", (o, m, a) -> {
+            if (((String) a[1]).contains("torrentio")) return new local.lampanative.Plugin.Answer(500, Map.of(), new java.io.ByteArrayInputStream(new byte[0]));
+            String url = java.net.URLDecoder.decode((String) a[1], "UTF-8"), query = url.substring(url.indexOf("Query=") + 6);
+            boolean jacred = url.contains("jacred");
+            if (!jacred) asked.add(query);
+            String body = jacred ? null : answers.apply(query);
+            return new local.lampanative.Plugin.Answer(body == null ? 500 : 200, Map.of(),
+                new java.io.ByteArrayInputStream((body == null ? "" : body).getBytes("UTF-8")));
+        }));
+        Torrents t = new Torrents();
+        set(t, "kept", app("Plugin$Options", (o, m, a) -> parsers));
+        java.lang.reflect.Constructor<?> c = Releases.Query.class.getDeclaredConstructors()[0];
+        c.setAccessible(true);
+        return t.find((Releases.Query) c.newInstance("", kitsu, 1, 1, "Odesa", "2026", "", first, "", "", app("Releases$Names", (o, m, a) -> List.of("Одесса"))));
+    }
+
+    // no IMDb id: the Kinopoisk id, the original name, the card's; none found is an empty list, no parser answering is a failure
+    void testNoImdb() throws Exception {
+        String none = "{\"Results\": []}", one = "{\"Results\": [{\"Title\": \"Одесса / Сезон: 1 [2026]\", \"MagnetUri\": \"magnet:?xt=urn:btih:" + A + "\"}]}";
+        List<String> asked = new java.util.ArrayList<>();
+        assert found(q -> none, asked, "kp5", "1", 0).isEmpty() && asked.equals(List.of("kp5", "Одесса 2026", "Odesa 2026")) : asked;
+        asked.clear();
+        assert found(q -> q.equals("Одесса 2026") ? one : none, asked, "", "1", 0).size() == 1 && asked.equals(List.of("Одесса 2026")) : asked;
+        asked.clear();
+        assert found(q -> one, asked, "kp5", "1", 0).size() == 1 && asked.equals(List.of("kp5")) : asked;
+        asked.clear();
+        assert found(q -> one, asked, "", "", 0).isEmpty() && asked.isEmpty() : "the parsers are off: none, and no failure";
+        try {
+            found(q -> none, asked, "", "", 42426);
+            assert false : "an anime's Kitsu list failed";
+        } catch (java.io.IOException e) {
+            assert e.getMessage().contains("no IMDb id") : e;
+        }
+        try {
+            found(q -> null, asked, "kp5", "1", 0);
+            assert false : "no parser answered";
+        } catch (java.io.IOException e) {
+            assert e.getMessage().contains("no IMDb id") : e;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         TorrentsTest t = new TorrentsTest();
         int run = 0;
