@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A plugin must run on every LampaX: its classes.dex may call nothing newer than Android 6 (the app gives plugins no
-desugar_jdk_libs), use nothing of the app but Plugin (and RatingPlugin, Releases, Debrid), and keep its classes in its own package. build.sh runs it.
+desugar_jdk_libs), use nothing of the app but Plugin (and RatingPlugin, SkipPlugin, Releases, Debrid), and keep its classes in its own package. build.sh runs it.
 Usage: check-jar.py <dexdump> <api-versions.xml> <classes.dex> <the plugin's class> <its API number>
 """
 import re
@@ -12,7 +12,7 @@ MIN = 23
 dexdump, versions, dex, main, api = sys.argv[1:]
 # What came with an API number: a plugin that says less would be given to a LampaX without it
 # (a plugin's own class stands before a method it inherits, so those of Plugin itself are told by their name and signature)
-CAME = {2: r"RatingPlugin(\$Score)?;|Plugin\$(Audio|Kept|Problem|Check|Reply|Choice|Done|Answer|Socket|Heard|Anime|Own|WatchOrder|PartSeason|PartRow)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
+CAME = {2: r"(Rating|Skip)Plugin(\$Ask|\$Score)?;|Plugin\$(Audio|Kept|Problem|Check|Reply|Choice|Done|Answer|Socket|Heard|Anime|Own|WatchOrder|PartSeason|PartRow)|Plugin(\$Item)?;\.(http|mp4|lang|fetch|title|audio):"
            r"|Plugin;\.(appKey|badKey|yummy):|Plugin\$Title;\.(picked|choices|page|card|place|part|original|filmName|filmOriginals|watchOrder|order|own|showName|showOriginal|showImdb|showYear):|Plugin\$Stream;\.(skips|voices|key|source|anime):"
            r"|Plugin\$Stream;\.<init>:\(Ljava/lang/String;Ljava/util/Map;(Ljava/util/List;){2}Ljava"
            r"|Plugin\$Item;\.<init>:\((Ljava/lang/String;){3}Ljava/util/Map;Ljava|Plugin\$Option;\.<init>:\((Ljava/lang/String;){4}"
@@ -54,8 +54,8 @@ for line in subprocess.run([dexdump, "-d", dex], capture_output=True, text=True,
         if int(api) < n and re.search(new, line):
             bad.add("{} uses what came with API {}: say \"api\":{} in plugin.json".format(cls, n, n))
     for c in re.findall(r"L(local/lampanative/[^;]+);", line):
-        if not re.match(r"local/lampanative/((Rating)?Plugin|Releases|Debrid)(\$|$)", c):
-            bad.add("{} uses the app's {}, only Plugin, RatingPlugin, Releases and Debrid are for plugins".format(cls, c))
+        if not re.match(r"local/lampanative/((Rating|Skip)?Plugin|Releases|Debrid)(\$|$)", c):
+            bad.add("{} uses the app's {}, only Plugin, RatingPlugin, SkipPlugin, Releases and Debrid are for plugins".format(cls, c))
 if main.replace(".", "/") not in classes:
     bad.add("there is no class {} in it: see \"class\" in plugin.json".format(main))
 if bad:
