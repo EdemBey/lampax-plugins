@@ -473,10 +473,12 @@ public final class Alloha extends Player {
                 c = ask("GET", url, h, null, TIMEOUT, true);
                 int code = c.code();
                 String vd = c.headers().get("x-vd");
-                if (attempt == 0 && !picture && (code == 401 || code == 403 || code == 410)) {
+                if (!picture && refused(code) && (attempt == 0 || attempt == 1 && !blocked(vd))) {
                     Log.w(TAG, "playproxy: segment " + code + " " + vd + ", recovering");
                     shut(c);
-                    if (blocked(vd) || !follow(key, asked)) recover(key, blocked(vd));
+                    held(key, asked);
+                    if (attempt == 1) recover(key, false, true); // signed anew and refused: the address itself is too old
+                    else if (blocked(vd) || !follow(key, asked)) recover(key, blocked(vd), false);
                     url = relocate(key, asked); // the refresh may have moved the file
                     continue;
                 }

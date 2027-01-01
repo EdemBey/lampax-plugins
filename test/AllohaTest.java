@@ -520,6 +520,71 @@ final class AllohaTest {
         assert Web.number(" 12.5 ") == 12.5 && Web.number("") == 0 && Double.isNaN(Web.number("1x"));
     }
 
+    // The player held its playlist over a long pause: the CDN takes its addresses no more (token_decrypt), whatever signs them.
+    private static void testALongPause() throws Exception {
+        local.lampanative.FakeAlloha cdn = new local.lampanative.FakeAlloha();
+        String page = "https://x.stravers.live/?token_movie=a&token=t&season=1&episode=";
+        for (int i = 1; i <= 3; i++) {
+            Alloha a = new Alloha();
+            Map<String, String> list = Map.of("url", page + i, "q", "720");
+            Map<String, String> segment = query(text(a.serve("GET", "/play.m3u8", list, Map.of()), 200));
+            assert text(a.serve("GET", "/seg", segment, Map.of()), 200).equals("video");
+            cdn.expire();
+            if (i == 1) a.sweep(System.currentTimeMillis() + 31 * 60_000); // the episode is forgotten too
+            if (i == 2) segment = query(text(a.serve("GET", "/play.m3u8", list, Map.of()), 200)); // the player asks for it all again
+            int pages = cdn.pages;
+            for (int n = 0; n < 2; n++) assert text(a.serve("GET", "/seg", segment, Map.of()), 200).equals("video") : i;
+            assert cdn.pages == (i == 2 ? pages : pages + 1) : "asked for the page " + (cdn.pages - pages) + " times";
+            a.close();
+        }
+        // the network isn't back yet after sleep: the next try asks again
+        Alloha a = new Alloha();
+        Map<String, String> segment = query(text(a.serve("GET", "/play.m3u8", Map.of("url", page + 4, "q", "720"), Map.of()), 200));
+        cdn.expire();
+        a.sweep(System.currentTimeMillis() + 31 * 60_000);
+        cdn.pageDown = true;
+        text(a.serve("GET", "/seg", segment, Map.of()), 502);
+        cdn.pageDown = false;
+        a.failures.clear(); // its two seconds
+        assert text(a.serve("GET", "/seg", segment, Map.of()), 200).equals("video");
+        a.close();
+        // the site refuses: the player's tries do not ask it each time; and a network lost halfway is no recovery
+        a = new Alloha();
+        segment = query(text(a.serve("GET", "/play.m3u8", Map.of("url", page + 5, "q", "720"), Map.of()), 200));
+        cdn.expire();
+        a.sweep(System.currentTimeMillis() + 31 * 60_000);
+        cdn.pageCode = 429;
+        int asked = cdn.asked;
+        for (int n = 0; n < 3; n++) text(a.serve("GET", "/seg", segment, Map.of()), 502);
+        assert cdn.asked == asked + 1 : cdn.asked - asked;
+        assert a.failures.values().iterator().next() > System.currentTimeMillis() + 20_000 : "a refusal waits long";
+        cdn.pageCode = 200;
+        a.failures.clear();
+        cdn.pathDown = true;
+        text(a.serve("GET", "/seg", segment, Map.of()), 502);
+        cdn.pathDown = false;
+        assert text(a.serve("GET", "/seg", segment, Map.of()), 200).equals("video");
+        a.close();
+    }
+
+    private static String text(local.lampanative.Plugin.Answer a, int code) throws Exception {
+        String body = new String(a.body().readAllBytes(), StandardCharsets.UTF_8);
+        assert a.code() == code : a.code() + " " + body;
+        return body;
+    }
+
+    // The parameters of a playlist's first segment.
+    private static Map<String, String> query(String playlist) {
+        Map<String, String> q = new LinkedHashMap<>();
+        for (String line : playlist.split("\n")) {
+            if (line.startsWith("#") || !q.isEmpty()) continue;
+            for (String x : line.substring(line.indexOf('?') + 1).split("&")) {
+                q.put(x.substring(0, x.indexOf('=')), URLDecoder.decode(x.substring(x.indexOf('=') + 1), StandardCharsets.UTF_8));
+            }
+        }
+        return q;
+    }
+
     public static void main(String[] args) throws Exception {
         testBorthMatchesThePlayerByteForByte();
         testSignatureIsAPermutationAtAnyLength();
@@ -563,6 +628,7 @@ final class AllohaTest {
         testSegmentsAtThePathGiven();
         testKeepIsTheAppsOwn();
         testUrlParse();
-        System.out.println("AllohaTest passed: " + 38 + " tests");
+        testALongPause();
+        System.out.println("AllohaTest passed: " + 39 + " tests");
     }
 }
