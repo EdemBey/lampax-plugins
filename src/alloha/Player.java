@@ -70,6 +70,8 @@ abstract class Player extends Plugin {
     private final ConcurrentMap<String, String> moves = new ConcurrentHashMap<>();    // episode key -> dir after refresh
     private final Given given = new Given();
     private final ConcurrentMap<String, Long> recovered = new ConcurrentHashMap<>();  // episode key -> quiet until
+    // Episodes whose last recovery kept the addresses they had: refused all the same, it is the addresses that are too old.
+    private final Set<String> resigned = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final ConcurrentMap<String, FutureTask<Boolean>> recoveries = new ConcurrentHashMap<>();
     private final Set<String> hosts = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>()); // the CDN's own hostnames
     private final Object socket = new Object();
@@ -95,7 +97,7 @@ abstract class Player extends Plugin {
     private static final long RESOLVE_WAIT = 60;
     // What Alloha says when it throttles a repeated /bnsi or will not hand out a session: another resolve that soon
     // can only fail, and every retry digs deeper.
-    private static final Pattern REFUSAL = Pattern.compile("no websocket session|guard:|bnsi: \\d+ without hlsSource");
+    private static final Pattern REFUSAL = Pattern.compile("no websocket session|guard:|player page:|bnsi HTTP|bnsi: \\d+ without hlsSource");
 
     // The pages of the last episodes handed out, kept by the app for the plugin (never logged: the query carries the token), so
     // after the process is started again the player's /play.m3u8, /seg and /voiceovers still find the page by key and the
@@ -251,7 +253,9 @@ abstract class Player extends Plugin {
 
     // A failed resolve keeps the episode quiet: long for a refusal, a moment for a network failure.
     void cooldown(String key, Exception e) {
-        long pause = REFUSAL.matcher(String.valueOf(e.getMessage())).find() ? FAIL_ALLOHA : FAIL_NETWORK;
+        // not an IOException: /sarn or /vorf answered something that isn't its JSON
+        boolean refusal = !(e instanceof IOException) || REFUSAL.matcher(String.valueOf(e.getMessage())).find();
+        long pause = refusal ? FAIL_ALLOHA : FAIL_NETWORK;
         failures.put(key, System.currentTimeMillis() + pause);
         Log.w(TAG, "alloha: cooldown " + pause / 1000 + "s, " + e.getMessage());
     }
@@ -376,6 +380,33 @@ abstract class Player extends Plugin {
     // The episode's playlist for the player: the asked quality (or the best it lists), the master and then its first
     // variant, and every URI made absolute: the local server knows no other address to resolve them against.
     byte[] playlist(String key, String quality, String audio) throws Exception {
+        try {
+            return listed(key, quality, audio);
+        } catch (Refused e) { // the episode's answer was kept over a long pause, and its addresses died meanwhile
+            recover(key, false, true);
+            return listed(key, quality, audio);
+        }
+    }
+
+    /** The CDN refused an address that was signed anew. */
+    private static final class Refused extends IOException {
+        private static final long serialVersionUID = 1;
+
+        Refused(String why) {
+            super(why);
+        }
+    }
+
+    private static IOException failed(String what, Got a) {
+        String why = what + " HTTP " + a.code() + " " + a.header("x-vd");
+        return refused(a.code()) && !blocked(a.header("x-vd")) ? new Refused(why) : new IOException(why);
+    }
+
+    static boolean refused(int code) {
+        return code == 401 || code == 403 || code == 410;
+    }
+
+    private byte[] listed(String key, String quality, String audio) throws Exception {
         String src = key == null ? null : page(key);
         if (src == null) throw new IOException("proxy: unknown episode");
         Info info = info(src);
@@ -400,13 +431,13 @@ abstract class Player extends Plugin {
         String url = qualities.get(label);
         String masterUrl = url;
         Got a = signed(key, url);
-        if (a.code() != 200) throw new IOException("master HTTP " + a.code() + " " + a.header("x-vd"));
+        if (a.code() != 200) throw failed("master", a);
         String text = a.body().replace("\r\n", "\n");
         String master = text;
         if (text.contains("#EXT-X-STREAM-INF")) { // the quality is a master: the player is given its first variant
             url = resolve(url, first(text));
             a = signed(key, url);
-            if (a.code() != 200) throw new IOException("variant HTTP " + a.code() + " " + a.header("x-vd"));
+            if (a.code() != 200) throw failed("variant", a);
             text = a.body(); // no replace(): its CRs are trimmed line by line, and a film's variant is megabytes
         }
         if (!text.startsWith("#EXTM3U")) throw new IOException("proxy: not a playlist, " + a.header("content-type"));
@@ -424,9 +455,9 @@ abstract class Player extends Plugin {
     // A refused signature (401/403/410, or the CDN saying so with x-vd): the ladder runs once, then the answer stands.
     private Got signed(String key, String url) throws Exception {
         Got a = get(url, headersFor(key));
-        if (a.code() == 401 || a.code() == 403 || a.code() == 410 || blocked(a.header("x-vd"))) {
+        if (refused(a.code()) || blocked(a.header("x-vd"))) {
             Log.w(TAG, "alloha: cdn " + a.code() + " " + a.header("x-vd") + ", recovering");
-            recover(key, blocked(a.header("x-vd")));
+            recover(key, blocked(a.header("x-vd")), false);
             a = get(relocate(key, url), headersFor(key));
         }
         return a;
@@ -443,7 +474,11 @@ abstract class Player extends Plugin {
         if (of == null || key == null) return false;
         synchronized (socket) { // as the ladder connects: the segments refused beside it wait, and find the session theirs
             Info info = infos.get(key);
-            if (info == null) return false;
+            if (info == null) { // forgotten over a pause: the ladder resolves it with the voice being played, not the one asked last
+                want.put(key, of.label());
+                voice.put(key, of.audio());
+                return false;
+            }
             String track = trackOf(info, of.audio());
             if (of.label().equals(info.q) && track.equals(info.track)) return false;
             want.put(key, of.label());
@@ -460,6 +495,7 @@ abstract class Player extends Plugin {
                 recovered.remove(key); // the ladder goes on, with this voice
                 return false;
             }
+            resigned.add(key);
             recovered.put(key, System.currentTimeMillis() + RECOVER_QUIET); // those that waited only ask again
         }
         return true;
@@ -468,14 +504,15 @@ abstract class Player extends Plugin {
     /**
      * The recovery ladder: new guard, reopened socket, and only then the page resolved again (a refused signature is
      * usually a socket that died, and a /bnsi costs Alloha a throttle). One task per episode however many segments ask
-     * at once, and a quarter of a minute of quiet after it worked.
+     * at once, and a quarter of a minute of quiet after it worked. again: refused after a recovery too, so one that only signed
+     * the old addresses anew (after a long pause they are dead themselves: token_decrypt) is followed by the page's.
      */
-    void recover(String key, boolean blocked) throws Exception {
-        if (key == null || System.currentTimeMillis() < until(recovered, key)) return;
+    void recover(String key, boolean blocked, boolean again) throws Exception {
+        if (key == null || System.currentTimeMillis() < until(recovered, key) && !(again && resigned.contains(key))) return;
         if (blocked && System.currentTimeMillis() < until(blocks, key)) throw new IOException("the block isn't over"); // a segment asked before it
         FutureTask<Boolean> task = new FutureTask<>(() -> {
             try {
-                ladder(key, blocked);
+                ladder(key, blocked, again);
             } catch (Exception e) {
                 if (blocked) { // a blocked client that cannot get a fresh session is left alone for a while
                     Info dead = infos.remove(key);
@@ -518,7 +555,7 @@ abstract class Player extends Plugin {
             for (Info x : infos.values()) if (x.ws != null) throw new IOException("another episode plays"); // its socket would go
             if (now >= until(blocks, key)) {
                 refreshes.remove(key); // the quiet minute was the wait
-                recover(key, true);
+                recover(key, true, false);
                 return;
             }
             if (now >= end) throw new IOException("the block isn't over");
@@ -526,10 +563,11 @@ abstract class Player extends Plugin {
         }
     }
 
-    // blocked: the CDN said session_blocked or client_blocked, so the cheap step is skipped, it would be refused again.
-    private void ladder(String key, boolean blocked) throws Exception {
+    // blocked: the CDN said session_blocked or client_blocked, so the cheap step is skipped, it would be refused again; so it
+    // was if it is asked again.
+    private void ladder(String key, boolean blocked, boolean again) throws Exception {
         Info info = infos.get(key);
-        if (!blocked && info != null && info.guard != null) {
+        if (!blocked && !again && info != null && info.guard != null) {
             try {
                 info.guard = signGuard(info.src, info.origin, info.id);
                 synchronized (socket) { // as prepared(): two sockets on one session id is what gets it blocked
@@ -537,6 +575,7 @@ abstract class Player extends Plugin {
                     only(info);
                     connect(info);
                 }
+                resigned.add(key);
                 recovered.put(key, System.currentTimeMillis() + RECOVER_QUIET);
                 Log.i(TAG, "alloha: signed again with the ids it had");
                 return;
@@ -553,10 +592,11 @@ abstract class Player extends Plugin {
         if (info != null) {
             infos.remove(key, info);
             close(info);
+            recovered.remove(key); // that quiet was for the session gone now
         }
         String src = page(key);
         if (src == null) throw new IOException("proxy: unknown episode");
-        Info next;
+        Info next = null;
         Map<String, String> qualities;
         String label;
         try {
@@ -574,7 +614,8 @@ abstract class Player extends Plugin {
             }
             next = prepared(src); // also opens the socket: without its edge hash the master gets a 401
         } catch (Exception e) {
-            if (blocked) refreshes.remove(key); // nothing was refreshed, and the block's quiet minute says when to ask again
+            // nothing was refreshed (no network yet after sleep): the cooldown or the block says when to ask again
+            if (blocked || next == null) refreshes.remove(key);
             throw e;
         }
         parked.remove(key);
@@ -589,8 +630,13 @@ abstract class Player extends Plugin {
                 }
             } catch (IOException e) {
                 Log.w(TAG, "alloha: the new path is unknown, " + e.getMessage());
+                if (!blocked) { // no recovery without it: the next segment asks again
+                    refreshes.remove(key);
+                    throw e;
+                }
             }
         }
+        resigned.remove(key);
         recovered.put(key, now + RECOVER_QUIET);
         Log.i(TAG, "alloha: episode resolved again");
     }
@@ -622,6 +668,12 @@ abstract class Player extends Plugin {
         h.put("Referer", info.src);
         Got a = get(url, h);
         return a.code() >= 200 && a.code() < 300 ? a.body() : null;
+    }
+
+    // A refused segment's episode may be forgotten (sweep: half an hour's pause), and the directory the player's playlist sits in
+    // with it: the segment names it, or the new path would have nothing to replace.
+    void held(String key, String url) {
+        origins.putIfAbsent(key, dir(url));
     }
 
     // A segment of the playlist the player was given: after a refresh the same file sits under a new signed path.
@@ -958,7 +1010,7 @@ abstract class Player extends Plugin {
         for (Iterator<Long> it = m.values().iterator(); it.hasNext(); ) if (old.is(it.next())) it.remove();
     }
 
-    private void sweep(long now) {
+    void sweep(long now) {
         for (Map.Entry<String, Info> e : infos.entrySet()) {
             if (now - e.getValue().used > INFO_TTL && infos.remove(e.getKey(), e.getValue())) {
                 synchronized (socket) {
@@ -971,6 +1023,7 @@ abstract class Player extends Plugin {
         drop(blocks, until -> now >= until);
         drop(recovered, until -> now - (until - RECOVER_QUIET) > RECOVERED_KEPT);
         drop(refreshes, at -> now - at > REFRESH_EVERY);
+        resigned.retainAll(infos.keySet());
         // What belongs to an episode goes with it, never while it resolves, recovers or refreshes. The pages and the asked
         // qualities stay: after a long pause the routes find the page by key to resolve the episode again; they are only capped.
         Sign.cap(pages, KEPT);
