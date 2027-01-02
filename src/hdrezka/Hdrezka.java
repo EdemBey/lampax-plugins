@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * past. online_mod.js rezka2, ~4000-6290. An item is a voice, its url the CDN call the voice leads to.
  */
 public final class Hdrezka extends Plugin {
-    private static final String UA = "okhttp/4.12.0";
+    private static final String UA = "okhttp/5.3.2";
     private static final String LANG = "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7";
     private static final String HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     private static final String XHR = "application/json, text/javascript, */*; q=0.01";
