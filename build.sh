@@ -13,6 +13,7 @@ KEY="${PLUGIN_KEY:-$HOME/.config/lampax-plugins/key.pem}"
 PLUGIN_JAVA="$LAMPAX/app/src/local/lampanative/Plugin.java"
 RATING_JAVA="$LAMPAX/app/src/local/lampanative/RatingPlugin.java"
 SKIP_JAVA="$LAMPAX/app/src/local/lampanative/SkipPlugin.java"
+SYNC_JAVA="$LAMPAX/app/src/local/lampanative/SyncPlugin.java"
 RELEASES_JAVA="$LAMPAX/app/src/local/lampanative/Releases.java"
 DEBRID_JAVA="$LAMPAX/app/src/local/lampanative/Debrid.java"
 
@@ -41,10 +42,10 @@ fi
 rm -rf build
 mkdir -p build/api build/classes build/dex plugins
 
-# The plugin API (Plugin, RatingPlugin, and the torrents' Releases and Debrid, SkipPlugin) and what they reference, compiled once;
-# not part of any plugin jar. The last three are for a LampaX that has them (1.9).
+# The plugin API (Plugin, RatingPlugin, and the torrents' Releases and Debrid, SkipPlugin, SyncPlugin) and what they reference, compiled
+# once; not part of any plugin jar. The last four are for a LampaX that has them (1.9; SyncPlugin: API 3).
 api=("$PLUGIN_JAVA" "$RATING_JAVA")
-for more in "$SKIP_JAVA" "$RELEASES_JAVA" "$DEBRID_JAVA"; do
+for more in "$SKIP_JAVA" "$SYNC_JAVA" "$RELEASES_JAVA" "$DEBRID_JAVA"; do
     if [ -f "$more" ]; then api+=("$more"); fi
 done
 javac -encoding UTF-8 --release 21 -cp "$ANDROID_JAR" -sourcepath "$LAMPAX/app/src" -implicit:class -d build/api "${api[@]}"
